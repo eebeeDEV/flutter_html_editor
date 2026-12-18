@@ -1,0 +1,65 @@
+name: example
+description: Demo app for editor_flutter.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.12.0
+
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+  editor_core:
+    path: ../packages/editor_core
+  editor_flutter:
+    path: ../packages/editor_flutter
+  url_launcher: ^6.3.3
+  file_selector: ^1.1.0
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  # Fonts offered in the font picker. They ship with the app because Flutter
+  # on the web can't use the fonts installed on the computer. All are free to
+  # redistribute; their licenses are next to the files.
+  fonts:
+    - family: Merriweather
+      fonts:
+        - asset: assets/fonts/merriweather/Merriweather-Regular.ttf
+        - asset: assets/fonts/merriweather/Merriweather-Italic.ttf
+          style: italic
+    - family: Montserrat
+      fonts:
+        - asset: assets/fonts/montserrat/Montserrat-Regular.ttf
+        - asset: assets/fonts/montserrat/Montserrat-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/montserrat/Montserrat-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/montserrat/Montserrat-Bold.ttf
+          weight: 700
+    - family: Raleway
+      fonts:
+        - asset: assets/fonts/raleway/Raleway-Regular.ttf
+        - asset: assets/fonts/raleway/Raleway-SemiBold.ttf
+          weight: 600
+    - family: Libre Franklin
+      fonts:
+        - asset: assets/fonts/librefranklin/LibreFranklin-Regular.ttf
+        - asset: assets/fonts/librefranklin/LibreFranklin-Bold.ttf
+          weight: 700
+    - family: Rubik
+      fonts:
+        - asset: assets/fonts/rubik/Rubik-Regular.ttf
+        - asset: assets/fonts/rubik/Rubik-Medium.ttf
+          weight: 500
+    - family: Abril Fatface
+      fonts:
+        - asset: assets/fonts/abrilfatface/AbrilFatface-Regular.ttf
+    - family: Roboto Mono
+      fonts:
+        - asset: assets/fonts/robotomono/RobotoMono-Regular.ttf

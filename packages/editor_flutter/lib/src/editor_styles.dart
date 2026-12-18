@@ -1,0 +1,250 @@
+import 'package:editor_core/editor_core.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
+
+/// How blocks and marks look on screen. Pass a custom instance to
+/// `EditorView` to change heading sizes, link colour, code font, etc.
+@immutable
+class EditorStyles {
+  const EditorStyles({
+    this.linkColor = const Color(0xFF1A73E8),
+    this.codeBackground = const Color(0x1A808080),
+    this.codeFontFamily = 'Menlo',
+    this.codeFontFallback = const [
+      'Consolas',
+      'Roboto Mono',
+      'Courier New',
+      'monospace',
+    ],
+    this.headingScales = const [2.0, 1.6, 1.3],
+    this.quoteBorderColor = const Color(0x66808080),
+    this.quoteTextColor = const Color(0xFF5F6368),
+    this.codeBlockBackground = const Color(0x14808080),
+    this.listIndent = 24,
+    this.listMarkerWidth = 28,
+    this.tableBorderColor = const Color(0x55808080),
+    this.tableHeaderBackground = const Color(0x14808080),
+    this.tableCellPadding = const EdgeInsets.symmetric(
+      horizontal: 8,
+      vertical: 6,
+    ),
+  });
+
+  /// Font size multipliers for heading 1, 2, 3.
+  final List<double> headingScales;
+  final Color quoteBorderColor;
+  final Color quoteTextColor;
+  final Color codeBlockBackground;
+
+  /// Extra left inset per list nesting level.
+  final double listIndent;
+
+  /// Width of the bullet/number column.
+  final double listMarkerWidth;
+
+  /// Lines between table cells and around the table.
+  final Color tableBorderColor;
+
+  /// Behind a table's header row.
+  final Color tableHeaderBackground;
+
+  /// Space between a cell's border and its text.
+  final EdgeInsets tableCellPadding;
+
+  final Color linkColor;
+  final Color codeBackground;
+  final String codeFontFamily;
+  final List<String> codeFontFallback;
+
+  /// The style a run with [marks] adds on top of the paragraph's style.
+  TextStyle styleFor(Set<Mark> marks) {
+    FontWeight? weight;
+    FontStyle? fontStyle;
+    final decorations = <TextDecoration>[];
+    Color? color;
+    String? family;
+    List<String>? fallback;
+    Color? background;
+    double? size;
+
+    for (final mark in marks) {
+      switch (mark.type) {
+        case MarkType.bold:
+          weight = FontWeight.w700;
+        case MarkType.italic:
+          fontStyle = FontStyle.italic;
+        case MarkType.underline:
+          decorations.add(TextDecoration.underline);
+        case MarkType.strikethrough:
+          decorations.add(TextDecoration.lineThrough);
+        case MarkType.code:
+          family = codeFontFamily;
+          fallback = codeFontFallback;
+          background = codeBackground;
+        case MarkType.link:
+          color = linkColor;
+          decorations.add(TextDecoration.underline);
+        case MarkType.fontFamily:
+          // Inline code keeps its monospace font.
+          if (!marks.contains(Mark.code)) family = mark.fontFamily;
+        case MarkType.fontSize:
+          size = mark.fontSize;
+      }
+    }
+    return TextStyle(
+      fontWeight: weight,
+      fontStyle: fontStyle,
+      decoration: decorations.isEmpty
+          ? null
+          : TextDecoration.combine(decorations),
+      decorationColor: color,
+      color: color,
+      fontFamily: family,
+      fontFamilyFallback: fallback,
+      backgroundColor: background,
+      fontSize: size,
+    );
+  }
+
+  /// The text style of a block of [type], built on the editor's [base].
+  TextStyle blockStyle(BlockType type, TextStyle base) {
+    final size = base.fontSize ?? 14;
+    return switch (type) {
+      BlockType.heading1 => base.copyWith(
+        fontSize: size * headingScales[0],
+        fontWeight: FontWeight.w700,
+        height: 1.25,
+      ),
+      BlockType.heading2 => base.copyWith(
+        fontSize: size * headingScales[1],
+        fontWeight: FontWeight.w700,
+        height: 1.25,
+      ),
+      BlockType.heading3 => base.copyWith(
+        fontSize: size * headingScales[2],
+        fontWeight: FontWeight.w600,
+        height: 1.3,
+      ),
+      BlockType.quote => base.copyWith(color: quoteTextColor),
+      BlockType.codeBlock => base.copyWith(
+        fontFamily: codeFontFamily,
+        fontFamilyFallback: codeFontFallback,
+        fontSize: size * 0.9,
+      ),
+      _ => base,
+    };
+  }
+
+  /// The bullet or number shown before a list item.
+  String listMarker(BlockType type, int indent, int? ordinal) {
+    if (type == BlockType.bulletList) {
+      const bullets = ['•', '◦', '▪'];
+      return bullets[indent % bullets.length];
+    }
+    final n = ordinal ?? 1;
+    return switch (indent % 3) {
+      0 => '$n.',
+      1 => '${_alpha(n)}.',
+      _ => '${_roman(n)}.',
+    };
+  }
+
+  /// The span to paint for [content] in [base] style.
+  TextSpan buildSpan(InlineText content, TextStyle base) => TextSpan(
+    style: base,
+    children: [
+      for (final run in content.runs)
+        TextSpan(
+          text: run.text,
+          style: run.marks.isEmpty ? null : styleFor(run.marks),
+        ),
+    ],
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is EditorStyles &&
+      other.linkColor == linkColor &&
+      other.codeBackground == codeBackground &&
+      other.codeFontFamily == codeFontFamily &&
+      _listEquals(other.codeFontFallback, codeFontFallback) &&
+      _doublesEqual(other.headingScales, headingScales) &&
+      other.quoteBorderColor == quoteBorderColor &&
+      other.quoteTextColor == quoteTextColor &&
+      other.codeBlockBackground == codeBlockBackground &&
+      other.listIndent == listIndent &&
+      other.listMarkerWidth == listMarkerWidth &&
+      other.tableBorderColor == tableBorderColor &&
+      other.tableHeaderBackground == tableHeaderBackground &&
+      other.tableCellPadding == tableCellPadding;
+
+  @override
+  int get hashCode => Object.hash(
+    linkColor,
+    codeBackground,
+    codeFontFamily,
+    Object.hashAll(codeFontFallback),
+    Object.hashAll(headingScales),
+    quoteBorderColor,
+    quoteTextColor,
+    codeBlockBackground,
+    listIndent,
+    listMarkerWidth,
+    tableBorderColor,
+    tableHeaderBackground,
+    tableCellPadding,
+  );
+}
+
+bool _listEquals(List<String> a, List<String> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+bool _doublesEqual(List<double> a, List<double> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+/// 1 → a, 26 → z, 27 → aa.
+String _alpha(int n) {
+  var out = '';
+  for (var x = n; x > 0; x = (x - 1) ~/ 26) {
+    out = String.fromCharCode(0x61 + (x - 1) % 26) + out;
+  }
+  return out;
+}
+
+String _roman(int n) {
+  const values = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1];
+  const symbols = [
+    'm',
+    'cm',
+    'd',
+    'cd',
+    'c',
+    'xc',
+    'l',
+    'xl',
+    'x',
+    'ix',
+    'v',
+    'iv',
+    'i',
+  ];
+  final out = StringBuffer();
+  var rest = n;
+  for (var i = 0; i < values.length; i++) {
+    while (rest >= values[i]) {
+      out.write(symbols[i]);
+      rest -= values[i];
+    }
+  }
+  return out.toString();
+}

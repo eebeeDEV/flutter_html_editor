@@ -1,0 +1,902 @@
+import '../block.dart';
+import '../document.dart';
+import '../inline_text.dart';
+import 'entities.dart';
+import 'sanitize.dart';
+
+/// Parses HTML into a [Document], keeping only what the editor supports.
+///
+/// This is also the sanitizer: the result can only contain paragraphs and
+/// the marks the model knows, so scripts, event handlers, styles, iframes and
+/// unknown tags cannot survive. Links keep only targets that pass
+/// [sanitizeHref].
+///
+/// Understood:
+/// - block tags (`p`, `div`, `h1`–`h6`, `li`, `blockquote`, `pre`, `tr`, …)
+///   start new paragraphs; `<br>` splits a paragraph. (Headings and lists
+///   become plain paragraphs until the model supports them.)
+/// - `b`/`strong`, `i`/`em`, `u`/`ins`, `s`/`strike`/`del`,
+///   `code`/`kbd`/`samp`/`tt`, `a href`
+/// - inline `style` with `font-weight`, `font-style` and `text-decoration`,
+///   which is how Google Docs and Word format pasted HTML (including
+///   `font-weight: normal` to cancel an outer `<b>`).
+/// - whitespace collapsing as browsers do, except inside `<pre>`.
+///
+/// Dropped with their content: `script`, `style`, `head`, `template`,
+/// `iframe`, `svg`, ... Unknown tags are dropped but their text is kept.
+/// `img` becomes an image block (splitting the paragraph around it) if its
+/// `src` passes [sanitizeImageSrc]; its `alt`, pixel width (`width`
+/// attribute or style) and alignment (auto margins, `float`, `align`, or
+/// the surrounding `text-align`) are kept.
+///
+/// `table` becomes a table block: `tr` rows of `td`/`th` cells, the first
+/// row a header row if it is in `thead` or all `th`. Cells hold formatted
+/// text; paragraphs, list items and `<br>` inside a cell become line breaks
+/// in it, and images and nested tables inside cells are reduced to their
+/// text. A `colspan` cell is followed by empty cells to keep the columns
+/// aligned; short rows are padded. A `caption` becomes a paragraph before
+/// the table.
+Document parseHtml(String html, {String Function()? newId}) {
+  var next = 0;
+  final ids = newId ?? () => 'h${next++}';
+  final builder = _DocumentBuilder(ids);
+  for (final token in _tokenize(html)) {
+    builder.add(token);
+  }
+  return builder.finish();
+}
+
+// -----------------------------------------------------------------------------
+// Tokenizer
+
+sealed class _Token {}
+
+final class _StartTag extends _Token {
+  _StartTag(this.name, this.attributes, {required this.selfClosing});
+  final String name;
+  final Map<String, String> attributes;
+  final bool selfClosing;
+}
+
+final class _EndTag extends _Token {
+  _EndTag(this.name);
+  final String name;
+}
+
+final class _Text extends _Token {
+  _Text(this.text);
+  final String text;
+}
+
+/// Elements whose content is raw text (not HTML) and that we drop.
+const _rawTextElements = {
+  'script',
+  'style',
+  'textarea',
+  'title',
+  'xmp',
+  'iframe',
+  'noembed',
+  'noframes',
+  'noscript',
+};
+
+final _tagNameChar = RegExp(r'[a-zA-Z0-9:-]');
+final _letter = RegExp(r'[a-zA-Z]');
+final _space = RegExp(r'[\s/]');
+
+Iterable<_Token> _tokenize(String s) sync* {
+  final n = s.length;
+  var i = 0;
+  while (i < n) {
+    final lt = s.indexOf('<', i);
+    if (lt == -1) {
+      yield _Text(decodeEntities(s.substring(i)));
+      return;
+    }
+    if (lt > i) yield _Text(decodeEntities(s.substring(i, lt)));
+    i = lt;
+
+    // Comments, doctype, processing instructions.
+    if (s.startsWith('<!--', i)) {
+      final end = s.indexOf('-->', i + 4);
+      i = end == -1 ? n : end + 3;
+      continue;
+    }
+    if (s.startsWith('<!', i) || s.startsWith('<?', i)) {
+      final end = s.indexOf('>', i);
+      i = end == -1 ? n : end + 1;
+      continue;
+    }
+
+    final isEnd = i + 1 < n && s[i + 1] == '/';
+    final nameStart = i + (isEnd ? 2 : 1);
+    if (nameStart >= n || !_letter.hasMatch(s[nameStart])) {
+      yield _Text('<');
+      i++;
+      continue;
+    }
+    var j = nameStart;
+    while (j < n && _tagNameChar.hasMatch(s[j])) {
+      j++;
+    }
+    final name = s.substring(nameStart, j).toLowerCase();
+
+    if (isEnd) {
+      final end = s.indexOf('>', j);
+      i = end == -1 ? n : end + 1;
+      yield _EndTag(name);
+      continue;
+    }
+
+    // Attributes.
+    final attributes = <String, String>{};
+    var selfClosing = false;
+    while (j < n) {
+      while (j < n && _space.hasMatch(s[j])) {
+        if (s[j] == '/' && j + 1 < n && s[j + 1] == '>') selfClosing = true;
+        j++;
+      }
+      if (j >= n || s[j] == '>') break;
+      final attrStart = j;
+      while (j < n && !RegExp(r'[\s/>=]').hasMatch(s[j])) {
+        j++;
+      }
+      final attrName = s.substring(attrStart, j).toLowerCase();
+      while (j < n && RegExp(r'\s').hasMatch(s[j])) {
+        j++;
+      }
+      var value = '';
+      if (j < n && s[j] == '=') {
+        j++;
+        while (j < n && RegExp(r'\s').hasMatch(s[j])) {
+          j++;
+        }
+        if (j < n && (s[j] == '"' || s[j] == "'")) {
+          final quote = s[j];
+          final end = s.indexOf(quote, j + 1);
+          final stop = end == -1 ? n : end;
+          value = s.substring(j + 1, stop);
+          j = end == -1 ? n : end + 1;
+        } else {
+          final valueStart = j;
+          while (j < n && !RegExp(r'[\s>]').hasMatch(s[j])) {
+            j++;
+          }
+          value = s.substring(valueStart, j);
+        }
+      }
+      if (attrName.isNotEmpty) {
+        attributes.putIfAbsent(attrName, () => decodeEntities(value));
+      }
+    }
+    i = j < n ? j + 1 : n;
+
+    if (_rawTextElements.contains(name)) {
+      // Skip everything up to the matching end tag.
+      final close = s.toLowerCase().indexOf('</$name', i);
+      if (close == -1) return;
+      final end = s.indexOf('>', close);
+      i = end == -1 ? n : end + 1;
+      continue;
+    }
+    yield _StartTag(name, attributes, selfClosing: selfClosing);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Tree building
+
+const _blockElements = {
+  'address',
+  'article',
+  'aside',
+  'blockquote',
+  'body',
+  'caption',
+  'dd',
+  'details',
+  'div',
+  'dl',
+  'dt',
+  'fieldset',
+  'figcaption',
+  'figure',
+  'footer',
+  'form',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'header',
+  'hr',
+  'html',
+  'li',
+  'main',
+  'nav',
+  'ol',
+  'p',
+  'pre',
+  'section',
+  'summary',
+  'table',
+  'tbody',
+  'td',
+  'tfoot',
+  'th',
+  'thead',
+  'tr',
+  'ul',
+};
+
+/// Dropped together with everything inside them.
+const _droppedElements = {
+  'head',
+  'template',
+  'svg',
+  'math',
+  'object',
+  'select',
+  'button',
+  'canvas',
+  'audio',
+  'video',
+  'map',
+  'datalist',
+};
+
+const _containerElements = {
+  'ul',
+  'ol',
+  'li',
+  'blockquote',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'pre',
+};
+
+const _voidElements = {
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'source',
+  'track',
+  'wbr',
+};
+
+/// One open inline element and how it changes the marks.
+class _InlineFrame {
+  _InlineFrame(this.tag, {this.add = const {}, this.remove = const {}});
+  final String tag;
+  final Set<Mark> add;
+  final Set<MarkType> remove;
+}
+
+/// A table being read.
+class _TableBuild {
+  final List<List<TableBlockCell>> rows = [];
+
+  /// Per row: whether it is a header row (in `thead`, or all `th`).
+  final List<bool> headerRows = [];
+  List<TableBlockCell>? row;
+  bool rowAllHeaders = true;
+  bool inHead = false;
+
+  /// Blocks of the open cell; null between cells.
+  List<Block>? cellBlocks;
+  bool cellIsHeader = false;
+  int cellColspan = 1;
+
+  /// How many containers (lists, quotes, ...) were open when the cell
+  /// started: those outside the table don't format the cell's text.
+  int cellContainerBase = 0;
+
+  /// The table's `width`, and the column widths from `<col>` elements and
+  /// from the first row's cells, as written (`120`, `120px`, `25%`).
+  String? width;
+  final List<String?> colWidths = [];
+  final List<String?> firstRowWidths = [];
+
+  /// Column widths in pixels for [columns] columns, or null when the HTML
+  /// gives none. Percentages count only when the table's width is in
+  /// pixels; columns without a width share what is left of the table (or
+  /// get the others' average width).
+  List<double>? columnWidths(int columns) {
+    final tableWidth = _length(width, null);
+    final raw = colWidths.isNotEmpty ? colWidths : firstRowWidths;
+    final widths = [
+      for (var c = 0; c < columns; c++)
+        _length(c < raw.length ? raw[c] : null, tableWidth),
+    ];
+    final known = widths.nonNulls.toList();
+    if (known.isEmpty) {
+      return tableWidth == null
+          ? null
+          : List.filled(columns, _clampWidth(tableWidth / columns));
+    }
+    final missing = columns - known.length;
+    final sum = known.fold<double>(0, (a, b) => a + b);
+    final share = missing == 0
+        ? 0.0
+        : tableWidth != null && tableWidth > sum
+        ? (tableWidth - sum) / missing
+        : sum / known.length;
+    return [for (final w in widths) _clampWidth(w ?? share)];
+  }
+
+  static double _clampWidth(double width) =>
+      width.clamp(TableBlock.minColumnWidth, 4000).toDouble();
+
+  /// A length in pixels: `120` or `120px`, or a percentage of [of].
+  static double? _length(String? value, double? of) {
+    final match = RegExp(
+      r'^\s*(\d+(?:\.\d+)?)\s*(px|%)?\s*$',
+    ).firstMatch(value ?? '');
+    if (match == null) return null;
+    final number = double.parse(match[1]!);
+    if (match[2] == '%') return of == null ? null : of * number / 100;
+    return number > 0 ? number : null;
+  }
+}
+
+/// Largest table read from HTML; bigger ones are cut.
+const _maxTableRows = 1000;
+const _maxTableColumns = 50;
+
+class _DocumentBuilder {
+  _DocumentBuilder(this._newId);
+
+  /// Open tables (the innermost last); tables inside a cell only count in
+  /// [_nestedTables].
+  final List<_TableBuild> _tables = [];
+  int _nestedTables = 0;
+
+  bool get _inCell => _tables.isNotEmpty && _tables.last.cellBlocks != null;
+
+  /// Where finished blocks go: the open table cell, or the document.
+  List<Block> get _out => _inCell ? _tables.last.cellBlocks! : _blocks;
+
+  final String Function() _newId;
+  final List<Block> _blocks = [];
+  final List<TextRun> _runs = [];
+  final List<_InlineFrame> _inline = [];
+  int _preDepth = 0;
+  bool _atPreStart = false;
+
+  /// Open elements that decide a block's format: ul, ol, li, blockquote,
+  /// h1–h6, pre.
+  final List<String> _containers = [];
+  String? _skipping;
+  int _skipDepth = 0;
+
+  /// Open block elements with their `text-align` (or `align`), if any;
+  /// a picture inside a centered paragraph is centered.
+  final List<(String, ImageAlign?)> _alignments = [];
+
+  void _image(Map<String, String> attributes) {
+    final src = sanitizeImageSrc(attributes['src'] ?? '');
+    if (src == null) return;
+    _breakBlock();
+    final style = _styleMap(attributes['style']);
+    _out.add(
+      ImageBlock(
+        id: _newId(),
+        src: src,
+        alt: (attributes['alt'] ?? '').replaceAll(RegExp(r'\s+'), ' ').trim(),
+        width: _imageWidth(attributes['width'] ?? style['width']),
+        align:
+            _imageAlign(attributes, style) ??
+            _alignments.reversed.map((a) => a.$2).nonNulls.firstOrNull ??
+            ImageAlign.left,
+      ),
+    );
+  }
+
+  /// A width in pixels (`320`, `320px`), between 16 and 4000; percentages
+  /// and other units are ignored.
+  static double? _imageWidth(String? value) {
+    final match = RegExp(
+      r'^\s*(\d+(?:\.\d+)?)\s*(px)?\s*$',
+    ).firstMatch(value ?? '');
+    if (match == null) return null;
+    final width = double.parse(match[1]!);
+    return width < 16 || width > 4000 ? null : width;
+  }
+
+  static ImageAlign? _imageAlign(
+    Map<String, String> attributes,
+    Map<String, String> style,
+  ) {
+    // Left and right margins from `margin` (1–4 values, like CSS), then
+    // `margin-left` / `margin-right` on top.
+    final parts = (style['margin'] ?? '').split(RegExp(r'\s+'))
+      ..removeWhere((p) => p.isEmpty);
+    var left = switch (parts.length) {
+      0 => '',
+      1 => parts[0],
+      2 || 3 => parts[1],
+      _ => parts[3],
+    };
+    var right = switch (parts.length) {
+      0 => '',
+      1 => parts[0],
+      _ => parts[1],
+    };
+    left = style['margin-left'] ?? left;
+    right = style['margin-right'] ?? right;
+    if (left == 'auto' && right == 'auto') return ImageAlign.center;
+    if (left == 'auto') return ImageAlign.right;
+    switch (style['float']) {
+      case 'left':
+        return ImageAlign.left;
+      case 'right':
+        return ImageAlign.right;
+    }
+    return switch (attributes['align']?.trim().toLowerCase()) {
+      'left' => ImageAlign.left,
+      'right' => ImageAlign.right,
+      'middle' || 'center' => ImageAlign.center,
+      _ => null,
+    };
+  }
+
+  /// `text-align` (or the old `align` attribute) of a block element.
+  static ImageAlign? _textAlign(Map<String, String> attributes) {
+    final value =
+        (_styleMap(attributes['style'])['text-align'] ?? attributes['align'])
+            ?.trim()
+            .toLowerCase();
+    return switch (value) {
+      'left' || 'start' => ImageAlign.left,
+      'center' || 'middle' => ImageAlign.center,
+      'right' || 'end' => ImageAlign.right,
+      _ => null,
+    };
+  }
+
+  /// A `style` attribute as property → value (lower-case, trimmed).
+  static Map<String, String> _styleMap(String? style) => {
+    for (final declaration in (style ?? '').split(';'))
+      if (declaration.indexOf(':') case final colon when colon > 0)
+        declaration.substring(0, colon).trim().toLowerCase(): declaration
+            .substring(colon + 1)
+            .trim()
+            .toLowerCase(),
+  };
+
+  void add(_Token token) {
+    final skipping = _skipping;
+    if (skipping != null) {
+      if (token is _StartTag && token.name == skipping && !token.selfClosing) {
+        _skipDepth++;
+      } else if (token is _EndTag && token.name == skipping) {
+        if (--_skipDepth == 0) _skipping = null;
+      }
+      return;
+    }
+    switch (token) {
+      case _Text(:final text):
+        _text(text);
+      case _StartTag():
+        _start(token);
+      case _EndTag(:final name):
+        _end(name);
+    }
+  }
+
+  void _start(_StartTag tag) {
+    final name = tag.name;
+    if (_droppedElements.contains(name)) {
+      if (!tag.selfClosing) {
+        _skipping = name;
+        _skipDepth = 1;
+      }
+      return;
+    }
+    if (name == 'br') {
+      _breakBlock(force: true);
+      return;
+    }
+    if (name == 'img') {
+      _image(tag.attributes);
+      return;
+    }
+    if (_tableStart(name, tag)) return;
+    if (_blockElements.contains(name)) {
+      _breakBlock();
+      if (!_voidElements.contains(name) && !tag.selfClosing) {
+        _alignments.add((name, _textAlign(tag.attributes)));
+      }
+      if (_containerElements.contains(name)) _containers.add(name);
+      if (name == 'pre') {
+        _preDepth++;
+        _atPreStart = true;
+      }
+      final styled = _styleFrame(name, tag.attributes['style']);
+      if (styled != null && !_voidElements.contains(name)) _inline.add(styled);
+      return;
+    }
+    if (_voidElements.contains(name) || tag.selfClosing) return;
+    _inline.add(_inlineFrame(name, tag.attributes) ?? _InlineFrame(name));
+  }
+
+  void _end(String name) {
+    if (_tableEnd(name)) return;
+    if (_blockElements.contains(name)) {
+      _breakBlock();
+      final aligned = _alignments.lastIndexWhere((a) => a.$1 == name);
+      if (aligned != -1) _alignments.removeRange(aligned, _alignments.length);
+      if (name == 'pre' && _preDepth > 0) _preDepth--;
+      final open = _containers.lastIndexOf(name);
+      if (open != -1) _containers.removeRange(open, _containers.length);
+    }
+    final index = _inline.lastIndexWhere((f) => f.tag == name);
+    if (index != -1) _inline.removeRange(index, _inline.length);
+  }
+
+  _InlineFrame? _inlineFrame(String name, Map<String, String> attributes) {
+    final add = <Mark>{};
+    switch (name) {
+      case 'b' || 'strong':
+        add.add(Mark.bold);
+      case 'i' || 'em':
+        add.add(Mark.italic);
+      case 'u' || 'ins':
+        add.add(Mark.underline);
+      case 's' || 'strike' || 'del':
+        add.add(Mark.strikethrough);
+      case 'code' || 'kbd' || 'samp' || 'tt':
+        add.add(Mark.code);
+      case 'a':
+        final href = sanitizeHref(attributes['href'] ?? '');
+        if (href != null) add.add(Mark.link(href));
+      case 'font':
+        final family = sanitizeFontFamily(
+          (attributes['face'] ?? '').split(',').first,
+        );
+        if (family != null) add.add(Mark.fontFamily(family));
+    }
+    final styled = _styleFrame(name, attributes['style']);
+    if (styled == null) {
+      return add.isEmpty ? null : _InlineFrame(name, add: add);
+    }
+    return _InlineFrame(
+      name,
+      // Style wins over the tag: <b style="font-weight:normal"> is not bold.
+      add: {
+        ...add.where((m) => !styled.remove.contains(m.type)),
+        ...styled.add,
+      },
+      remove: styled.remove,
+    );
+  }
+
+  /// Marks set or cancelled by a `style` attribute.
+  _InlineFrame? _styleFrame(String tag, String? style) {
+    if (style == null || style.isEmpty) return null;
+    final add = <Mark>{};
+    final remove = <MarkType>{};
+    for (final declaration in style.split(';')) {
+      final colon = declaration.indexOf(':');
+      if (colon == -1) continue;
+      final property = declaration.substring(0, colon).trim().toLowerCase();
+      final value = declaration.substring(colon + 1).trim().toLowerCase();
+      switch (property) {
+        case 'font-weight':
+          final number = int.tryParse(value);
+          if (value == 'bold' || value == 'bolder' || (number ?? 0) >= 600) {
+            add.add(Mark.bold);
+          } else if (value == 'normal' ||
+              value == 'lighter' ||
+              number != null) {
+            remove.add(MarkType.bold);
+          }
+        case 'font-style':
+          if (value == 'italic' || value == 'oblique') {
+            add.add(Mark.italic);
+          } else if (value == 'normal') {
+            remove.add(MarkType.italic);
+          }
+        case 'font-family':
+          // Use the first family in the list that is a safe name.
+          final original = declaration.substring(colon + 1);
+          for (final candidate in original.split(',')) {
+            final family = sanitizeFontFamily(candidate);
+            if (family != null) {
+              add.add(Mark.fontFamily(family));
+              break;
+            }
+          }
+        case 'font-size':
+          final size = parseCssFontSize(value);
+          if (size != null) add.add(Mark.fontSize(size));
+        case 'text-decoration' || 'text-decoration-line':
+          if (value.contains('underline')) add.add(Mark.underline);
+          if (value.contains('line-through')) add.add(Mark.strikethrough);
+          if (value == 'none') {
+            remove
+              ..add(MarkType.underline)
+              ..add(MarkType.strikethrough);
+          }
+      }
+    }
+    if (add.isEmpty && remove.isEmpty) return null;
+    return _InlineFrame(tag, add: add, remove: remove);
+  }
+
+  Set<Mark> get _marks {
+    final marks = <MarkType, Mark>{};
+    for (final frame in _inline) {
+      frame.remove.forEach(marks.remove);
+      for (final mark in frame.add) {
+        marks[mark.type] = mark;
+      }
+    }
+    return marks.values.toSet();
+  }
+
+  void _text(String text) {
+    if (_preDepth > 0) {
+      var raw = text.replaceAll('\r\n', '\n');
+      // Like browsers, ignore a newline right after <pre>.
+      if (_atPreStart && raw.startsWith('\n')) raw = raw.substring(1);
+      _atPreStart = false;
+      final lines = raw.split('\n');
+      for (var i = 0; i < lines.length; i++) {
+        if (i > 0) _breakBlock(force: true);
+        if (lines[i].isNotEmpty) _runs.add(TextRun(lines[i], _marks));
+      }
+      return;
+    }
+    // Collapse whitespace like a browser (but keep non-breaking spaces):
+    // runs become one space, a space right after another (or at the start
+    // of a paragraph) is dropped, and the paragraph's last space is trimmed
+    // in _breakBlock.
+    var collapsed = text.replaceAll(RegExp(r'[ \t\n\r\f]+'), ' ');
+    if (collapsed.startsWith(' ') &&
+        (_runs.isEmpty || _runs.last.text.endsWith(' '))) {
+      collapsed = collapsed.substring(1);
+    }
+    if (collapsed.isNotEmpty) _runs.add(TextRun(collapsed, _marks));
+  }
+
+  /// Ends the current paragraph. Without [force], an empty paragraph is not
+  /// created, so nested block tags don't produce blank lines.
+  void _breakBlock({bool force = false}) {
+    _atPreStart = false;
+    final format = _currentFormat();
+    if (format.type != BlockType.codeBlock &&
+        _runs.isNotEmpty &&
+        _runs.last.text.endsWith(' ')) {
+      final last = _runs.removeLast();
+      final trimmed = last.text.substring(0, last.text.length - 1);
+      if (trimmed.isNotEmpty) _runs.add(TextRun(trimmed, last.marks));
+    }
+    if (_runs.isNotEmpty || force) {
+      var content = InlineText(_runs);
+      if (format.type == BlockType.codeBlock) {
+        content = content.removeMark(0, content.length, MarkType.code);
+      }
+      _out.add(
+        ParagraphBlock(id: _newId(), content: content, format: format),
+      );
+    }
+    _runs.clear();
+  }
+
+  /// The format implied by the open containers: list item (nesting = number
+  /// of open lists − 1) wins over heading, then code, then quote.
+  BlockFormat _currentFormat() {
+    final containers = _inCell
+        ? _containers.skip(_tables.last.cellContainerBase).toList()
+        : _containers;
+    final lists = containers.where((c) => c == 'ul' || c == 'ol').toList();
+    if (lists.isNotEmpty) {
+      final type = lists.last == 'ol'
+          ? BlockType.numberedList
+          : BlockType.bulletList;
+      return BlockFormat(
+        type,
+        (lists.length - 1).clamp(0, BlockFormat.maxIndent),
+      );
+    }
+    for (final container in containers.reversed) {
+      switch (container) {
+        case 'h1':
+          return const BlockFormat(BlockType.heading1);
+        case 'h2':
+          return const BlockFormat(BlockType.heading2);
+        case 'h3' || 'h4' || 'h5' || 'h6':
+          return const BlockFormat(BlockType.heading3);
+        case 'pre':
+          return const BlockFormat(BlockType.codeBlock);
+      }
+    }
+    return containers.contains('blockquote')
+        ? const BlockFormat(BlockType.quote)
+        : BlockFormat.paragraph;
+  }
+
+  /// Handles table tags; returns whether [name] was one.
+  bool _tableStart(String name, _StartTag tag) {
+    const tableParts = {
+      'table',
+      'col',
+      'colgroup',
+      'tr',
+      'td',
+      'th',
+      'thead',
+      'tbody',
+      'tfoot',
+    };
+    if (!tableParts.contains(name)) return false;
+    if (_nestedTables > 0 || (name == 'table' && _inCell)) {
+      // A table inside a cell: its rows and cells become paragraphs.
+      if (name == 'table') _nestedTables++;
+      _breakBlock();
+      return true;
+    }
+    if (name == 'table') {
+      _breakBlock();
+      _tables.add(_TableBuild()..width = _widthOf(tag));
+      return true;
+    }
+    if (name == 'colgroup') return true;
+    if (name == 'col') {
+      if (_tables.isNotEmpty) {
+        final span = int.tryParse(tag.attributes['span']?.trim() ?? '') ?? 1;
+        _tables.last.colWidths.addAll(
+          List.filled(span.clamp(1, _maxTableColumns), _widthOf(tag)),
+        );
+      }
+      return true;
+    }
+    if (_tables.isEmpty) {
+      // A stray row or cell: just a line break.
+      _breakBlock();
+      return true;
+    }
+    final table = _tables.last;
+    switch (name) {
+      case 'thead':
+        _closeRow();
+        table.inHead = true;
+      case 'tbody' || 'tfoot':
+        _closeRow();
+        table.inHead = false;
+      case 'tr':
+        _closeRow();
+      case 'td' || 'th':
+        _closeCell();
+        _breakBlock(); // Text outside cells goes before the table.
+        table.row ??= [];
+        if (table.rows.isEmpty) {
+          // The first row's cell widths, if no <col> gives them.
+          table.firstRowWidths.add(_widthOf(tag));
+        }
+        table.cellBlocks = [];
+        table.cellContainerBase = _containers.length;
+        table.cellIsHeader = name == 'th';
+        final span = int.tryParse(tag.attributes['colspan']?.trim() ?? '');
+        table.cellColspan = (span ?? 1).clamp(1, _maxTableColumns);
+        if (table.rows.isEmpty) {
+          // A cell spanning columns says nothing about each one's width.
+          if (table.cellColspan > 1) table.firstRowWidths.last = null;
+          for (var i = 1; i < table.cellColspan; i++) {
+            table.firstRowWidths.add(null);
+          }
+        }
+    }
+    return true;
+  }
+
+  /// Handles table end tags; returns whether [name] was one.
+  bool _tableEnd(String name) {
+    switch (name) {
+      case 'table' when _nestedTables > 0:
+        _nestedTables--;
+        _breakBlock();
+        return true;
+      case 'tr' || 'td' || 'th' when _nestedTables > 0:
+        _breakBlock();
+        return true;
+      case 'table' when _tables.isNotEmpty:
+        _finishTable();
+        return true;
+      case 'td' || 'th' when _tables.isNotEmpty:
+        _closeCell();
+        return true;
+      case 'tr' || 'thead' || 'tbody' || 'tfoot' when _tables.isNotEmpty:
+        _closeRow();
+        if (name == 'thead') _tables.last.inHead = false;
+        return true;
+    }
+    return false;
+  }
+
+  void _closeCell() {
+    final table = _tables.last;
+    if (table.cellBlocks == null) return;
+    _breakBlock();
+    final blocks = table.cellBlocks!;
+    table.cellBlocks = null;
+    final row = table.row ??= [];
+    row.add(
+      blocks.isEmpty ? _emptyCell() : TableBlockCell(id: _newId(), blocks: blocks),
+    );
+    for (var i = 1; i < table.cellColspan; i++) {
+      row.add(_emptyCell());
+    }
+    if (!table.cellIsHeader) table.rowAllHeaders = false;
+  }
+
+  void _closeRow() {
+    final table = _tables.last;
+    _closeCell();
+    final row = table.row;
+    if (row != null && row.isNotEmpty) {
+      table.rows.add(row);
+      table.headerRows.add(table.inHead || table.rowAllHeaders);
+    }
+    table.row = null;
+    table.rowAllHeaders = true;
+  }
+
+  void _finishTable() {
+    _closeRow();
+    final table = _tables.removeLast();
+    _breakBlock();
+    final rows = table.rows.take(_maxTableRows).toList();
+    if (rows.isEmpty) return;
+    var columns = 1;
+    for (final row in rows) {
+      if (row.length > columns) columns = row.length;
+    }
+    if (columns > _maxTableColumns) columns = _maxTableColumns;
+    final id = _newId();
+    _blocks.add(
+      TableBlock(
+        id: id,
+        headerRow: table.headerRows.first,
+        columnWidths: table.columnWidths(columns),
+        rows: [
+          for (final row in rows)
+            [
+              for (var c = 0; c < columns; c++)
+                c < row.length ? row[c] : _emptyCell(),
+            ],
+        ],
+      ),
+    );
+  }
+
+  /// An element's width: its `width` attribute, else its style's.
+  String? _widthOf(_StartTag tag) =>
+      tag.attributes['width'] ?? _styleMap(tag.attributes['style'])['width'];
+
+  TableBlockCell _emptyCell() =>
+      TableBlockCell.empty(id: _newId(), paragraphId: _newId());
+
+  Document finish() {
+    while (_tables.isNotEmpty) {
+      _finishTable();
+    }
+    _breakBlock();
+    if (_blocks.isEmpty) _blocks.add(ParagraphBlock(id: _newId()));
+    return Document(_blocks);
+  }
+}

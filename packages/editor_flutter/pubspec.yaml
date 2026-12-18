@@ -1,0 +1,21 @@
+name: editor_flutter
+description: Flutter rendering, input and selection for editor_core documents.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.12.0
+  flutter: ">=3.44.0"
+
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+  editor_core:
+    path: ../editor_core
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0

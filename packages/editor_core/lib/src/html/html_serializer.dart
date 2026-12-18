@@ -1,0 +1,269 @@
+import '../block.dart';
+import '../document.dart';
+import '../inline_text.dart';
+import 'sanitize.dart';
+
+/// Converts a [Document] to HTML.
+///
+/// Blocks: `<p>`, `<h1>`–`<h3>`, `<blockquote>` (consecutive quote lines
+/// share one), `<pre><code>` (consecutive code lines share one),
+/// `<ul>`/`<ol>` rebuilt with proper nesting from the flat list items (a
+/// nested list goes inside the previous `<li>`), `<img>` and `<table>`.
+///
+/// Inline: `<a href>`, `<strong>`, `<em>`, `<u>`, `<s>`, `<code>`. Marks are
+/// nested in a fixed order (link outermost) and tags are reused across
+/// neighbouring runs, so "**bold *both***" becomes
+/// `<strong>bold <em>both</em></strong>`. All text and attributes are
+/// escaped.
+String serializeHtml(Document document) {
+  final out = StringBuffer();
+  _writeBlocks(out, document.blocks);
+  return out.toString();
+}
+
+/// Writes [blocks] (the document's, or a table cell's) as block HTML.
+void _writeBlocks(StringBuffer out, List<Block> blocks) {
+  final lists = <_OpenList>[];
+  BlockType? group; // open <blockquote> or <pre> group
+
+  void closeLists(int keep) {
+    while (lists.length > keep) {
+      final list = lists.removeLast();
+      if (list.itemOpen) out.write('</li>');
+      out.write('</${list.tag}>');
+      if (lists.isEmpty) out.write('\n');
+    }
+  }
+
+  void closeGroup() {
+    switch (group) {
+      case BlockType.quote:
+        out.write('</blockquote>\n');
+      case BlockType.codeBlock:
+        out.write('</code></pre>\n');
+      default:
+        break;
+    }
+    group = null;
+  }
+
+  for (final block in blocks) {
+    switch (block) {
+      case ImageBlock():
+        closeGroup();
+        closeLists(0);
+        out.write('${_imageHtml(block)}\n');
+      case TableBlock():
+        closeGroup();
+        closeLists(0);
+        _writeTable(out, block);
+      case ParagraphBlock(:final type, :final indent, :final content):
+        if (type != group) closeGroup();
+        if (!type.isList) closeLists(0);
+        switch (type) {
+          case BlockType.paragraph:
+            out.write('<p>${_inline(content)}</p>\n');
+          case BlockType.heading1 || BlockType.heading2 || BlockType.heading3:
+            final level = type.index - BlockType.heading1.index + 1;
+            out.write('<h$level>${_inline(content)}</h$level>\n');
+          case BlockType.quote:
+            if (group == null) out.write('<blockquote>');
+            group = type;
+            out.write('<p>${_inline(content)}</p>');
+          case BlockType.codeBlock:
+            if (group == null) {
+              out.write('<pre><code>');
+            } else {
+              out.write('\n');
+            }
+            group = type;
+            out.write(
+              serializeInlineHtml(
+                content.mapMarks(
+                  0,
+                  content.length,
+                  (m) => m.where((x) => x.type != MarkType.code).toSet(),
+                ),
+              ),
+            );
+          case BlockType.bulletList || BlockType.numberedList:
+            final tag = type == BlockType.bulletList ? 'ul' : 'ol';
+            closeLists(indent + 1);
+            if (lists.length == indent + 1 && lists.last.tag != tag) {
+              closeLists(indent);
+            }
+            if (lists.length == indent + 1 && lists.last.itemOpen) {
+              out.write('</li>');
+            }
+            while (lists.length < indent + 1) {
+              // A level deeper than the previous item (or skipped levels):
+              // nest inside an open <li>, opening an empty one if needed.
+              if (lists.isNotEmpty && !lists.last.itemOpen) {
+                out.write('<li>');
+                lists.last.itemOpen = true;
+              }
+              out.write('<$tag>');
+              lists.add(_OpenList(tag));
+            }
+            out.write('<li>${_inline(content)}');
+            lists.last.itemOpen = true;
+        }
+    }
+  }
+  closeGroup();
+  closeLists(0);
+}
+
+class _OpenList {
+  _OpenList(this.tag);
+  final String tag;
+  bool itemOpen = false;
+}
+
+/// Inline HTML for a block's content; `<br>` keeps empty blocks visible.
+String _inline(InlineText content) =>
+    content.isEmpty ? '<br>' : serializeInlineHtml(content);
+
+/// Serializes just [content], without a surrounding block tag.
+String serializeInlineHtml(InlineText content) {
+  final out = StringBuffer();
+  _writeInline(out, content);
+  return out.toString();
+}
+
+/// Outermost first.
+const _markOrder = [
+  MarkType.link,
+  MarkType.fontFamily,
+  MarkType.fontSize,
+  MarkType.bold,
+  MarkType.italic,
+  MarkType.underline,
+  MarkType.strikethrough,
+  MarkType.code,
+];
+
+void _writeInline(StringBuffer out, InlineText content) {
+  final open = <Mark>[];
+  for (final run in content.runs) {
+    final wanted = [
+      for (final type in _markOrder) ...run.marks.where((m) => m.type == type),
+    ];
+    // Keep the longest prefix of open tags that this run also wants.
+    var keep = 0;
+    while (keep < open.length &&
+        keep < wanted.length &&
+        open[keep] == wanted[keep]) {
+      keep++;
+    }
+    while (open.length > keep) {
+      out.write(_closeTag(open.removeLast()));
+    }
+    for (final mark in wanted.skip(keep)) {
+      out.write(_openTag(mark));
+      open.add(mark);
+    }
+    out.write(escapeHtmlText(run.text).replaceAll('\n', '<br>'));
+  }
+  while (open.isNotEmpty) {
+    out.write(_closeTag(open.removeLast()));
+  }
+}
+
+String _openTag(Mark mark) => switch (mark.type) {
+  MarkType.link => '<a href="${escapeHtmlAttribute(mark.href ?? '')}">',
+  MarkType.fontFamily =>
+    '<span style="font-family: ${escapeHtmlAttribute(cssFontFamily(mark.fontFamily!))}">',
+  MarkType.fontSize =>
+    '<span style="font-size: ${formatCssPx(mark.fontSize!)}">',
+  _ => '<${_tagName(mark.type)}>',
+};
+
+String _closeTag(Mark mark) => '</${_tagName(mark.type)}>';
+
+String _tagName(MarkType type) => switch (type) {
+  MarkType.link => 'a',
+  MarkType.bold => 'strong',
+  MarkType.italic => 'em',
+  MarkType.underline => 'u',
+  MarkType.strikethrough => 's',
+  MarkType.code => 'code',
+  MarkType.fontFamily || MarkType.fontSize => 'span',
+};
+
+String escapeHtmlText(String text) => text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('\u00A0', '&nbsp;');
+
+/// Escapes a value for a double-quoted attribute (the only kind written).
+String escapeHtmlAttribute(String text) =>
+    escapeHtmlText(text).replaceAll('"', '&quot;');
+
+/// `<table>` with a `<thead>` for a header row, and a `<colgroup>` with the
+/// column widths when they are set. A cell with one plain
+/// paragraph is written as just its text; other cells hold block HTML
+/// (`<p>`, `<img>`, lists, ...).
+void _writeTable(StringBuffer out, TableBlock table) {
+  void row(List<TableBlockCell> cells, String tag) {
+    out.write('<tr>');
+    for (final cell in cells) {
+      out.write('<$tag>${_cellHtml(cell)}</$tag>');
+    }
+    out.write('</tr>\n');
+  }
+
+  final widths = table.columnWidths;
+  if (widths == null) {
+    out.write('<table>\n');
+  } else {
+    // Widths in pixels: the table's, and each column's in a <colgroup>.
+    out.write('<table style="width: ${formatCssPx(table.width!)}">\n<colgroup>');
+    for (final width in widths) {
+      out.write('<col style="width: ${formatCssPx(width)}">');
+    }
+    out.write('</colgroup>\n');
+  }
+  var body = table.rows;
+  if (table.headerRow) {
+    out.write('<thead>\n');
+    row(table.rows.first, 'th');
+    out.write('</thead>\n');
+    body = body.sublist(1);
+  }
+  if (body.isNotEmpty) {
+    out.write('<tbody>\n');
+    for (final cells in body) {
+      row(cells, 'td');
+    }
+    out.write('</tbody>\n');
+  }
+  out.write('</table>\n');
+}
+
+String _cellHtml(TableBlockCell cell) {
+  if (cell.blocks case [
+    ParagraphBlock(type: BlockType.paragraph, :final content),
+  ]) {
+    return serializeInlineHtml(content);
+  }
+  final out = StringBuffer();
+  _writeBlocks(out, cell.blocks);
+  return out.toString().trimRight();
+}
+
+/// `<img>` shown as a block, aligned with auto margins (what browsers and
+/// most editors understand), with its width in pixels when set.
+String _imageHtml(ImageBlock image) {
+  final style = switch (image.align) {
+    ImageAlign.left => 'display: block',
+    ImageAlign.center => 'display: block; margin-left: auto; margin-right: auto',
+    ImageAlign.right => 'display: block; margin-left: auto',
+  };
+  final width = image.width;
+  return '<img src="${escapeHtmlAttribute(image.src)}" '
+      'alt="${escapeHtmlAttribute(image.alt)}"'
+      '${width == null ? '' : ' width="${formatCssPx(width).replaceAll('px', '')}"'}'
+      ' style="$style">';
+}

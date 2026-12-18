@@ -1,0 +1,2016 @@
+import 'dart:math' as math;
+
+import 'dart:async';
+
+import 'package:editor_core/editor_core.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart' show AdaptiveTextSelectionToolbar;
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import 'blocks/block_box.dart';
+import 'blocks/block_frame.dart';
+import 'blocks/image_block_view.dart';
+import 'blocks/paragraph_block_view.dart';
+import 'blocks/table_block_view.dart';
+import 'editor_controller.dart';
+import 'editor_styles.dart';
+
+/// The editor widget: renders the controller's document and turns pointer,
+/// keyboard and IME input into `editor_core` commands.
+///
+/// One editor-wide text input connection and one selection span all blocks;
+/// each block is rendered by its own render object (see
+/// [ParagraphBlockView]).
+class EditorView extends StatefulWidget {
+  const EditorView({
+    super.key,
+    required this.controller,
+    this.focusNode,
+    this.autofocus = false,
+    this.style,
+    this.caretColor,
+    this.selectionColor,
+    this.padding = const EdgeInsets.all(16),
+    this.paragraphSpacing = 8,
+    this.styles = const EditorStyles(),
+    this.onLinkRequested,
+    this.onLinkTap,
+    this.backgroundColor,
+    this.onImageRequested,
+    this.imageProvider = defaultEditorImageProvider,
+  });
+
+  final EditorController controller;
+  final FocusNode? focusNode;
+  final bool autofocus;
+
+  /// Merged over the ambient [DefaultTextStyle].
+  final TextStyle? style;
+  final Color? caretColor;
+  final Color? selectionColor;
+  final EdgeInsets padding;
+  final double paragraphSpacing;
+
+  /// How bold, links, code, ... look.
+  final EditorStyles styles;
+
+  /// Called on Cmd/Ctrl+K. The app shows its own link dialog and then calls
+  /// `controller.editor.setLink(...)`.
+  final VoidCallback? onLinkRequested;
+
+  /// Called with the link's href when a link is ⌘-clicked (macOS/iOS) or
+  /// Ctrl-clicked (other platforms). A plain click only places the caret,
+  /// so links can still be edited. The editor doesn't open URLs itself: the
+  /// app decides how (e.g. with `url_launcher`). The href was sanitized when
+  /// the link was made, but may have no scheme (`example.com`).
+  final void Function(String href)? onLinkTap;
+
+  /// Fills the whole editor area. Null (the default) is transparent, showing
+  /// what is behind the editor.
+  final Color? backgroundColor;
+
+  /// Called to edit the selected image: double-click on it, or its Edit
+  /// button. The app shows its own dialog (e.g. `showImageDialog`) and then
+  /// calls `controller.editor.updateImage(...)`. Without it, there is no
+  /// Edit button.
+  final VoidCallback? onImageRequested;
+
+  /// Turns an image's `src` into pixels. Replace it to load images from
+  /// assets, add authentication headers, cache them, ...
+  final EditorImageProvider imageProvider;
+
+  @override
+  State<EditorView> createState() => _EditorViewState();
+}
+
+class _EditorViewState extends State<EditorView>
+    with TextInputClient, DeltaTextInputClient, WidgetsBindingObserver {
+  FocusNode? _ownFocusNode;
+  FocusNode get _focusNode =>
+      widget.focusNode ?? (_ownFocusNode ??= FocusNode());
+
+  final ScrollController _scrollController = ScrollController();
+  final Map<String, GlobalKey> _blockKeys = {};
+
+  /// Keys of table cells' boxes (with their padding), by cell id.
+  final Map<String, GlobalKey> _cellKeys = {};
+
+  TextInputConnection? _connection;
+
+  /// What the platform IME currently believes the text is: the text of the
+  /// block holding the caret ([_imeBlockId]).
+  TextEditingValue _imeValue = TextEditingValue.empty;
+  String? _imeBlockId;
+  TextRange _composing = TextRange.empty;
+  bool _inImeUpdate = false;
+
+  Timer? _blinkTimer;
+  bool _caretVisible = true;
+
+  /// Horizontal position kept across repeated up/down presses, so the caret
+  /// returns to the same column after passing a short line.
+  double? _goalX;
+  bool _inVerticalMove = false;
+
+  bool _geometryUpdateScheduled = false;
+
+  Editor get _editor => widget.controller.editor;
+
+  // ---------------------------------------------------------------------------
+  // Lifecycle
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _disableBrowserMenu();
+    _scrollController.addListener(_hideMenu);
+    widget.controller.addListener(_onEditorChanged);
+    _focusNode.addListener(_onFocusChanged);
+    HardwareKeyboard.instance.addHandler(_onModifiersChanged);
+  }
+
+  @override
+  void didUpdateWidget(EditorView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onEditorChanged);
+      widget.controller.addListener(_onEditorChanged);
+      _composing = TextRange.empty;
+      _syncImeValue(force: true);
+    }
+    if (oldWidget.focusNode != widget.focusNode) {
+      (oldWidget.focusNode ?? _ownFocusNode)?.removeListener(_onFocusChanged);
+      _focusNode.addListener(_onFocusChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _menu.remove();
+    _enableBrowserMenu();
+    _handlesTick.dispose();
+    widget.controller.removeListener(_onEditorChanged);
+    _focusNode.removeListener(_onFocusChanged);
+    HardwareKeyboard.instance.removeHandler(_onModifiersChanged);
+    _ownFocusNode?.dispose();
+    _closeInput();
+    _blinkTimer?.cancel();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onEditorChanged() {
+    final document = _editor.document;
+    _blockKeys.removeWhere((id, _) => !document.contains(id));
+    _cellKeys.removeWhere((id, _) => !document.isIdTaken(id));
+    if (!_inImeUpdate) _composing = TextRange.empty;
+    if (!_inVerticalMove) _goalX = null;
+    if (_editor.selection.isCollapsed) _showHandles = false;
+    setState(() {});
+    _restartBlink();
+    if (!_inImeUpdate) _syncImeValue();
+    SchedulerBinding.instance.addPostFrameCallback((_) => _showCaretOnScreen());
+  }
+
+  void _onFocusChanged() {
+    if (_focusNode.hasFocus) {
+      _openInput();
+      _restartBlink();
+    } else {
+      _closeInput();
+      _blinkTimer?.cancel();
+      _hideMenu();
+    }
+    setState(() {});
+  }
+
+  // ---------------------------------------------------------------------------
+  // Caret blink
+
+  void _restartBlink() {
+    _blinkTimer?.cancel();
+    _caretVisible = true;
+    if (!_focusNode.hasFocus) return;
+    _blinkTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (mounted) setState(() => _caretVisible = !_caretVisible);
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Platform text input (keyboard, IME, autocorrect)
+
+  /// Focuses the editor and asks for the on-screen keyboard. Android
+  /// ignores a request that no touch led to (such as autofocus at start),
+  /// so every tap in the text asks again, also when already focused.
+  void _requestKeyboard() {
+    if (_focusNode.hasFocus) {
+      _openInput();
+    } else {
+      _focusNode.requestFocus();
+    }
+  }
+
+  void _openInput() {
+    final existing = _connection;
+    if (existing != null && existing.attached) {
+      existing.show();
+      return;
+    }
+    _connection = TextInput.attach(
+      this,
+      TextInputConfiguration(
+        viewId: View.of(context).viewId,
+        enableDeltaModel: true,
+        inputType: TextInputType.multiline,
+        inputAction: TextInputAction.newline,
+      ),
+    )..show();
+    _syncImeValue(force: true);
+    _scheduleImeGeometry();
+  }
+
+  void _closeInput() {
+    _connection?.close();
+    _connection = null;
+    _composing = TextRange.empty;
+  }
+
+  /// The value the IME should see: the caret's block, its selection (when
+  /// the selection stays inside that block) and the composing range.
+  TextEditingValue _desiredImeValue() {
+    final value = _blockImeValue();
+    final prefix = _imePrefix;
+    if (prefix.isEmpty) return value;
+    TextRange shift(TextRange range) => range.isValid
+        ? TextRange(
+            start: range.start + prefix.length,
+            end: range.end + prefix.length,
+          )
+        : range;
+    return TextEditingValue(
+      text: prefix + value.text,
+      selection: value.selection.copyWith(
+        baseOffset: value.selection.baseOffset + prefix.length,
+        extentOffset: value.selection.extentOffset + prefix.length,
+      ),
+      composing: shift(value.composing),
+    );
+  }
+
+  /// On phones and tablets the IME sees this invisible character before
+  /// the block's text. A soft keyboard only reports Backspace by deleting
+  /// text, so without it Backspace at the start of a paragraph (to join it
+  /// to the one before, or delete a picture) would do nothing. Hardware
+  /// keys are handled in [_onKey] and never reach the IME.
+  static String get _imePrefix => switch (defaultTargetPlatform) {
+    TargetPlatform.android || TargetPlatform.iOS => '\u200B',
+    _ => '',
+  };
+
+  TextEditingValue _blockImeValue() {
+    final selection = _editor.selection;
+    final extent = selection.extent;
+    final block = _editor.document.blockById(extent.blockId);
+    // Next to an image the IME sees an empty line; what it types is
+    // inserted with insertText, which starts a new line there.
+    if (block is! ParagraphBlock) {
+      return const TextEditingValue(
+        selection: TextSelection.collapsed(offset: 0),
+      );
+    }
+    final text = block.text;
+    final textSelection = selection.base.blockId == extent.blockId
+        ? TextSelection(
+            baseOffset: selection.base.offset,
+            extentOffset: extent.offset,
+          )
+        : TextSelection.collapsed(offset: extent.offset);
+    final composing = _composing.isValid && _composing.end <= text.length
+        ? _composing
+        : TextRange.empty;
+    return TextEditingValue(
+      text: text,
+      selection: textSelection,
+      composing: composing,
+    );
+  }
+
+  void _syncImeValue({bool force = false}) {
+    final connection = _connection;
+    if (connection == null || !connection.attached) return;
+    final value = _desiredImeValue();
+    _imeBlockId = _editor.selection.extent.blockId;
+    if (!force && value == _imeValue) return;
+    _imeValue = value;
+    connection.setEditingState(value);
+  }
+
+  @override
+  TextEditingValue? get currentTextEditingValue => _imeValue;
+
+  @override
+  AutofillScope? get currentAutofillScope => null;
+
+  @override
+  void updateEditingValueWithDeltas(List<TextEditingDelta> deltas) {
+    _inImeUpdate = true;
+    try {
+      for (final prefixed in deltas) {
+        _imeValue = prefixed.apply(_imeValue);
+        final delta = _withoutPrefix(prefixed);
+        if (delta == null) {
+          // The invisible prefix was deleted: Backspace at the start.
+          _composing = TextRange.empty;
+          _hideMenu();
+          _editor.deleteBackward();
+          continue;
+        }
+        _composing = delta.composing;
+        _applyDelta(delta);
+      }
+    } catch (error, stack) {
+      // The IME and the document disagree (should not happen): resync from
+      // the document rather than corrupting it.
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'editor_flutter',
+        ),
+      );
+      _composing = TextRange.empty;
+    } finally {
+      _inImeUpdate = false;
+    }
+    _syncImeValue();
+    _scheduleImeGeometry();
+  }
+
+  void _applyDelta(TextEditingDelta delta) {
+    _hideMenu();
+    // A paste through the platform (the browser's, or a phone keyboard's
+    // clipboard key) of what this editor copied: paste the copied content,
+    // with its formatting, pictures and tables.
+    final inserted = switch (delta) {
+      TextEditingDeltaInsertion(:final textInserted) => textInserted,
+      TextEditingDeltaReplacement(:final replacementText) => replacementText,
+      _ => null,
+    };
+    final copied = _copiedContentFor(inserted);
+    if (copied != null) {
+      _editor.insertContent(copied);
+      return;
+    }
+    final blockId = _imeBlockId ?? _editor.selection.extent.blockId;
+    final selection = _editor.selection;
+    final document = _editor.document;
+    if (!document.contains(blockId) ||
+        document.blockById(blockId) is! ParagraphBlock) {
+      // The caret is next to an image (or the IME is out of date).
+      switch (delta) {
+        case TextEditingDeltaInsertion(:final textInserted):
+          _editor.insertText(textInserted);
+        case TextEditingDeltaReplacement(:final replacementText):
+          _editor.insertText(replacementText);
+        case TextEditingDeltaDeletion():
+          _editor.deleteBackward();
+        case TextEditingDeltaNonTextUpdate():
+          break;
+      }
+      return;
+    }
+    final spansBlocks = selection.base.blockId != selection.extent.blockId;
+
+    if (delta is TextEditingDeltaInsertion) {
+      if (spansBlocks || delta.textInserted.contains('\n')) {
+        _editor.insertText(delta.textInserted);
+      } else {
+        _editor.replaceText(
+          blockId,
+          delta.insertionOffset,
+          delta.insertionOffset,
+          delta.textInserted,
+          selectionAfter: _toDocSelection(blockId, delta.selection),
+        );
+      }
+    } else if (delta is TextEditingDeltaDeletion) {
+      if (spansBlocks) {
+        _editor.deleteSelection();
+      } else {
+        _editor.replaceText(
+          blockId,
+          delta.deletedRange.start,
+          delta.deletedRange.end,
+          '',
+          selectionAfter: _toDocSelection(blockId, delta.selection),
+        );
+      }
+    } else if (delta is TextEditingDeltaReplacement) {
+      if (spansBlocks || delta.replacementText.contains('\n')) {
+        _editor.insertText(delta.replacementText);
+      } else {
+        _editor.replaceText(
+          blockId,
+          delta.replacedRange.start,
+          delta.replacedRange.end,
+          delta.replacementText,
+          selectionAfter: _toDocSelection(blockId, delta.selection),
+        );
+      }
+    } else if (delta is TextEditingDeltaNonTextUpdate) {
+      if (!spansBlocks) {
+        final selection = _toDocSelection(blockId, delta.selection);
+        if (selection != null) _editor.setSelection(selection);
+      } else {
+        // Selection changes still need a rebuild for the composing range.
+        setState(() {});
+      }
+    }
+  }
+
+  /// [delta] with offsets in the block's text, without the [_imePrefix];
+  /// null for a deletion of just the prefix.
+  static TextEditingDelta? _withoutPrefix(TextEditingDelta delta) {
+    final p = _imePrefix.length;
+    if (p == 0) return delta;
+    int at(int offset) => math.max(0, offset - p);
+    TextRange range(TextRange r) =>
+        r.isValid ? TextRange(start: at(r.start), end: at(r.end)) : r;
+    final old = delta.oldText.startsWith(_imePrefix)
+        ? delta.oldText.substring(p)
+        : delta.oldText;
+    final selection = delta.selection.isValid
+        ? delta.selection.copyWith(
+            baseOffset: at(delta.selection.baseOffset),
+            extentOffset: at(delta.selection.extentOffset),
+          )
+        : delta.selection;
+    final composing = range(delta.composing);
+    return switch (delta) {
+      TextEditingDeltaInsertion() => TextEditingDeltaInsertion(
+        oldText: old,
+        textInserted: delta.textInserted,
+        insertionOffset: at(delta.insertionOffset),
+        selection: selection,
+        composing: composing,
+      ),
+      TextEditingDeltaDeletion() when delta.deletedRange.end <= p => null,
+      TextEditingDeltaDeletion() => TextEditingDeltaDeletion(
+        oldText: old,
+        deletedRange: range(delta.deletedRange),
+        selection: selection,
+        composing: composing,
+      ),
+      TextEditingDeltaReplacement() => TextEditingDeltaReplacement(
+        oldText: old,
+        replacementText: delta.replacementText,
+        replacedRange: range(delta.replacedRange),
+        selection: selection,
+        composing: composing,
+      ),
+      TextEditingDeltaNonTextUpdate() => TextEditingDeltaNonTextUpdate(
+        oldText: old,
+        selection: selection,
+        composing: composing,
+      ),
+      _ => delta,
+    };
+  }
+
+  /// Converts the IME's selection, which is relative to the text *after*
+  /// the delta (already applied to [_imeValue]), to a document selection.
+  /// Null if the IME sent no valid selection.
+  DocSelection? _toDocSelection(String blockId, TextSelection selection) {
+    if (!selection.isValid) return null;
+    final length = _imeValue.text.length - _imePrefix.length;
+    return DocSelection(
+      base: DocPosition(blockId, selection.baseOffset.clamp(0, length)),
+      extent: DocPosition(blockId, selection.extentOffset.clamp(0, length)),
+    );
+  }
+
+  @override
+  void updateEditingValue(TextEditingValue value) {
+    // Not used: enableDeltaModel makes the engine call
+    // updateEditingValueWithDeltas instead.
+  }
+
+  @override
+  void performAction(TextInputAction action) {
+    // Multiline input inserts "\n" through a delta; nothing to do here.
+  }
+
+  @override
+  void performPrivateCommand(String action, Map<String, dynamic> data) {}
+
+  @override
+  void updateFloatingCursor(RawFloatingCursorPoint point) {}
+
+  @override
+  void showAutocorrectionPromptRect(int start, int end) {}
+
+  @override
+  void connectionClosed() {
+    _connection = null;
+    _composing = TextRange.empty;
+    _focusNode.unfocus();
+  }
+
+  /// Tells the platform where the editor and caret are, so IME candidate
+  /// windows and the emoji picker open next to the caret.
+  void _scheduleImeGeometry() {
+    if (_geometryUpdateScheduled) return;
+    _geometryUpdateScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _geometryUpdateScheduled = false;
+      _updateImeGeometry();
+    });
+  }
+
+  void _updateImeGeometry() {
+    final connection = _connection;
+    if (!mounted || connection == null || !connection.attached) return;
+    final editorBox = context.findRenderObject();
+    if (editorBox is! RenderBox || !editorBox.hasSize) return;
+    final extent = _editor.selection.extent;
+    final block = _renderFor(extent.blockId);
+    // The "editable" reported to the platform is just a pixel at the
+    // caret, not the whole editor: on the web it becomes a hidden
+    // <textarea> of that size with its own I-beam pointer, which would hide
+    // every pointer the editor shows (the arrow over images, the resize
+    // pointer, ...).
+    final caret = block == null
+        ? Offset.zero & const Size(1, 1)
+        : MatrixUtils.transformRect(
+            block.getTransformTo(editorBox),
+            block.caretRect(extent.offset),
+          );
+    // One pixel at the top of the caret; the caret and composing rects
+    // (relative to it) still give its full size, for IME candidate windows.
+    connection.setEditableSizeAndTransform(
+      const Size(1, 1),
+      editorBox.getTransformTo(null)
+        ..translateByDouble(caret.left, caret.top, 0, 1),
+    );
+    final caretSize = Offset.zero & caret.size;
+    connection.setCaretRect(caretSize);
+    connection.setComposingRect(caretSize);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Keyboard
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    // While the IME composes (e.g. Japanese input), keys belong to it.
+    if (!_composing.isCollapsed) return KeyEventResult.ignored;
+    _hideMenu();
+
+    final keyboard = HardwareKeyboard.instance;
+    final shift = keyboard.isShiftPressed;
+    final alt = keyboard.isAltPressed;
+    final apple =
+        defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    final primary = apple ? keyboard.isMetaPressed : keyboard.isControlPressed;
+    final key = event.logicalKey;
+
+    final movement = _movementShortcut(key, apple, primary, alt, shift);
+    if (movement != null) {
+      movement();
+      return KeyEventResult.handled;
+    }
+
+    final formatting = primary
+        ? _formattingShortcut(key, shift) ??
+              _blockShortcut(event.physicalKey, shift, keyboard.isAltPressed)
+        : null;
+    if (formatting != null) {
+      formatting();
+    } else if (primary && !shift && key == LogicalKeyboardKey.keyC) {
+      copySelection();
+    } else if (primary && !shift && key == LogicalKeyboardKey.keyX) {
+      cutSelection();
+    } else if (primary && key == LogicalKeyboardKey.keyV) {
+      // In a browser, its own paste puts the text into the hidden input,
+      // which reports it like typing (see _applyDelta); reading the
+      // clipboard from code would ask the user for permission.
+      if (kIsWeb) return KeyEventResult.ignored;
+      paste();
+    } else if (primary && key == LogicalKeyboardKey.keyZ) {
+      shift ? _editor.redo() : _editor.undo();
+    } else if (primary && !apple && key == LogicalKeyboardKey.keyY) {
+      _editor.redo();
+    } else if (primary && key == LogicalKeyboardKey.keyA) {
+      _editor.selectAll();
+    } else if (key == LogicalKeyboardKey.tab && !primary) {
+      final handled =
+          (shift ? _editor.moveToPreviousCell() : _editor.moveToNextCell()) ||
+          (shift ? _editor.outdent() : _editor.indent());
+      if (!handled) {
+        final inCode = _editor.selectedBlocks.every(
+          (b) => b.type == BlockType.codeBlock,
+        );
+        if (!inCode || shift) return KeyEventResult.ignored;
+        _editor.insertText('  ');
+      }
+    } else if (key == LogicalKeyboardKey.backspace) {
+      _editor.deleteBackward();
+    } else if (key == LogicalKeyboardKey.delete) {
+      _editor.deleteForward();
+    } else if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      _editor.insertNewline();
+    } else if (key == LogicalKeyboardKey.arrowLeft) {
+      _editor.moveLeft(extend: shift);
+    } else if (key == LogicalKeyboardKey.arrowRight) {
+      _editor.moveRight(extend: shift);
+    } else if (key == LogicalKeyboardKey.arrowUp) {
+      _moveVertically(up: true, extend: shift);
+    } else if (key == LogicalKeyboardKey.arrowDown) {
+      _moveVertically(up: false, extend: shift);
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  /// Moving and deleting by word, line and document, the way each platform
+  /// does it. On Apple platforms: Alt+arrows by word, Cmd+Left/Right to the
+  /// line's start/end, Cmd+Up/Down to the document's, Alt/Cmd+Backspace and
+  /// Delete to the word/line edge. Elsewhere: Ctrl+arrows by word,
+  /// Home/End by line, Ctrl+Home/End to the document's start/end,
+  /// Ctrl+Backspace/Delete by word. Home/End move by line everywhere.
+  VoidCallback? _movementShortcut(
+    LogicalKeyboardKey key,
+    bool apple,
+    bool primary,
+    bool alt,
+    bool shift,
+  ) {
+    final byWord = apple ? alt && !primary : primary && !alt;
+    final byLine = apple && primary && !alt;
+    const left = LogicalKeyboardKey.arrowLeft;
+    const right = LogicalKeyboardKey.arrowRight;
+    const backspace = LogicalKeyboardKey.backspace;
+    const delete = LogicalKeyboardKey.delete;
+    if (byWord) {
+      if (key == left) return () => _editor.moveWordLeft(extend: shift);
+      if (key == right) return () => _editor.moveWordRight(extend: shift);
+      if (key == backspace) return _editor.deleteWordBackward;
+      if (key == delete) return _editor.deleteWordForward;
+    }
+    if (byLine) {
+      if (key == left) return () => _moveToLineEdge(end: false, extend: shift);
+      if (key == right) return () => _moveToLineEdge(end: true, extend: shift);
+      if (key == LogicalKeyboardKey.arrowUp) {
+        return () => _editor.moveToDocumentStart(extend: shift);
+      }
+      if (key == LogicalKeyboardKey.arrowDown) {
+        return () => _editor.moveToDocumentEnd(extend: shift);
+      }
+      if (key == backspace) return () => _deleteToLineEdge(end: false);
+      if (key == delete) return () => _deleteToLineEdge(end: true);
+    }
+    if (key == LogicalKeyboardKey.home) {
+      return primary && !apple
+          ? () => _editor.moveToDocumentStart(extend: shift)
+          : () => _moveToLineEdge(end: false, extend: shift);
+    }
+    if (key == LogicalKeyboardKey.end) {
+      return primary && !apple
+          ? () => _editor.moveToDocumentEnd(extend: shift)
+          : () => _moveToLineEdge(end: true, extend: shift);
+    }
+    return null;
+  }
+
+  /// The start ([end] false) or end of the visual line holding the caret.
+  DocPosition? _lineEdge({required bool end}) {
+    final extent = _editor.selection.extent;
+    final box = _renderFor(extent.blockId);
+    if (box == null) return null;
+    final line = box.lineAt(extent.offset);
+    return DocPosition(extent.blockId, end ? line.end : line.start);
+  }
+
+  void _moveToLineEdge({required bool end, required bool extend}) {
+    final target = _lineEdge(end: end);
+    if (target == null) return;
+    _editor.setSelection(
+      extend
+          ? DocSelection(base: _editor.selection.base, extent: target)
+          : DocSelection.collapsed(target),
+    );
+  }
+
+  /// Cmd+Backspace / Cmd+Delete: deletes to the start or end of the line
+  /// (or the selection; at the line's edge, one character as usual).
+  void _deleteToLineEdge({required bool end}) {
+    final selection = _editor.selection;
+    final target = _lineEdge(end: end);
+    if (!selection.isCollapsed ||
+        target == null ||
+        target == selection.extent ||
+        _editor.document.blockById(target.blockId) is! ParagraphBlock) {
+      return end ? _editor.deleteForward() : _editor.deleteBackward();
+    }
+    _editor.setSelection(DocSelection(base: selection.extent, extent: target));
+    _editor.deleteSelection();
+  }
+
+  /// Cmd/Ctrl + B, I, U, Shift+X (strikethrough), E (code), K (link),
+  /// \ (clear formatting).
+  VoidCallback? _formattingShortcut(LogicalKeyboardKey key, bool shift) {
+    if (shift) {
+      return key == LogicalKeyboardKey.keyX
+          ? () => _editor.toggleMark(Mark.strikethrough)
+          : null;
+    }
+    return switch (key) {
+      LogicalKeyboardKey.keyB => () => _editor.toggleMark(Mark.bold),
+      LogicalKeyboardKey.keyI => () => _editor.toggleMark(Mark.italic),
+      LogicalKeyboardKey.keyU => () => _editor.toggleMark(Mark.underline),
+      LogicalKeyboardKey.keyE => () => _editor.toggleMark(Mark.code),
+      LogicalKeyboardKey.backslash => _editor.clearFormatting,
+      LogicalKeyboardKey.keyK => widget.onLinkRequested,
+      _ => null,
+    };
+  }
+
+  /// Cmd/Ctrl + Alt + 0/1/2/3: paragraph/headings; + Shift + 7/8/9:
+  /// numbered list, bullet list, quote; + Alt + C: code block. Matched on
+  /// physical keys, since Shift/Alt change the character on most layouts.
+  VoidCallback? _blockShortcut(PhysicalKeyboardKey key, bool shift, bool alt) {
+    final BlockType? type;
+    if (alt && !shift) {
+      type = switch (key) {
+        PhysicalKeyboardKey.digit0 => BlockType.paragraph,
+        PhysicalKeyboardKey.digit1 => BlockType.heading1,
+        PhysicalKeyboardKey.digit2 => BlockType.heading2,
+        PhysicalKeyboardKey.digit3 => BlockType.heading3,
+        PhysicalKeyboardKey.keyC => BlockType.codeBlock,
+        _ => null,
+      };
+    } else if (shift && !alt) {
+      type = switch (key) {
+        PhysicalKeyboardKey.digit7 => BlockType.numberedList,
+        PhysicalKeyboardKey.digit8 => BlockType.bulletList,
+        PhysicalKeyboardKey.digit9 => BlockType.quote,
+        _ => null,
+      };
+    } else {
+      type = null;
+    }
+    return type == null ? null : () => _editor.setBlockType(type!);
+  }
+
+  /// Up/down by visual line, using the layout: aim just above/below the
+  /// caret at the goal column and hit-test there. In a table: to the cell
+  /// above or below, and into or out of the table at the same column.
+  void _moveVertically({required bool up, required bool extend}) {
+    final extent = _editor.selection.extent;
+    final box = _renderFor(extent.blockId);
+    void fallback() => up
+        ? _editor.moveToPreviousBlock(extend: extend)
+        : _editor.moveToNextBlock(extend: extend);
+    if (box == null) return fallback();
+    final caret = box.caretRect(extent.offset);
+    final goalX = _goalX ??= box.localToGlobal(caret.center).dx;
+    final y = up ? caret.top - 1 : caret.bottom + 1;
+    final document = _editor.document;
+
+    DocPosition? target;
+    if (y >= 0 && y <= box.size.height) {
+      // Another line in the same paragraph (or cell). A table cell can be
+      // taller than its text: below the last line is not another line.
+      final offset = box.offsetAt(
+        Offset(box.globalToLocal(Offset(goalX, 0)).dx, y),
+      );
+      if (box.caretRect(offset).top != caret.top) {
+        target = DocPosition(extent.blockId, offset);
+      }
+    }
+    if (target == null) {
+      // Past this block: the next block in the same cell (or among the
+      // top-level blocks); from a cell's first/last block, the cell above
+      // or below; from a table's first/last row, the block beside the
+      // table.
+      final siblings = document.siblingsOf(extent.blockId);
+      final k = document.indexInParent(extent.blockId) + (up ? -1 : 1);
+      final cell = document.cellLocation(extent.blockId);
+      Block? neighbour;
+      if (k >= 0 && k < siblings.length) {
+        neighbour = siblings[k];
+      } else if (cell != null) {
+        final table = document.blocks[cell.tableIndex] as TableBlock;
+        final row = cell.row + (up ? -1 : 1);
+        final index = cell.tableIndex + (up ? -1 : 1);
+        if (row >= 0 && row < table.rowCount) {
+          target = _positionInRow(table, row, goalX, up: up);
+        } else if (index < 0) {
+          target = document.start;
+        } else if (index >= document.length) {
+          target = document.end;
+        } else {
+          neighbour = document.blocks[index];
+        }
+      } else {
+        target = up ? document.start : document.end;
+      }
+      if (neighbour is TableBlock) {
+        target = _positionInRow(
+          neighbour,
+          up ? neighbour.rowCount - 1 : 0,
+          goalX,
+          up: up,
+        );
+      } else if (neighbour != null) {
+        if (_renderFor(neighbour.id) case final neighbourBox?) {
+          final localX = neighbourBox.globalToLocal(Offset(goalX, 0)).dx;
+          final localY = up ? neighbourBox.size.height - 1 : 1.0;
+          target = DocPosition(
+            neighbour.id,
+            neighbourBox.offsetAt(Offset(localX, localY)),
+          );
+        }
+      }
+    }
+    if (target == null) return fallback();
+    _inVerticalMove = true;
+    try {
+      _editor.setSelection(
+        extend
+            ? DocSelection(base: _editor.selection.base, extent: target)
+            : DocSelection.collapsed(target),
+      );
+    } finally {
+      _inVerticalMove = false;
+    }
+  }
+
+  /// The position in [row] of [table] under the goal column [goalX]: in
+  /// the cell nearest to it, on its last line when coming from below
+  /// ([up]), else on its first.
+  DocPosition? _positionInRow(
+    TableBlock table,
+    int row,
+    double goalX, {
+    required bool up,
+  }) {
+    TableBlockCell? best;
+    var bestDistance = double.infinity;
+    for (final cell in table.rows[row]) {
+      final box = _cellBox(cell.id);
+      if (box == null) continue;
+      final x = box.globalToLocal(Offset(goalX, 0)).dx;
+      final distance = x < 0 ? -x : math.max(0.0, x - box.size.width);
+      if (distance < bestDistance) {
+        best = cell;
+        bestDistance = distance;
+      }
+    }
+    if (best == null) return null;
+    final block = up ? best.blocks.last : best.blocks.first;
+    final box = _renderFor(block.id);
+    if (box == null) return null;
+    final x = box.globalToLocal(Offset(goalX, 0)).dx.clamp(0.0, box.size.width);
+    return DocPosition(
+      block.id,
+      box.offsetAt(Offset(x, up ? box.size.height - 1 : 1)),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Clipboard
+
+  /// What an editor last copied. The system clipboard only holds plain
+  /// text; while it still holds [_copiedText], pasting inserts this
+  /// content instead, keeping formatting, pictures and tables.
+  static List<Block>? _copiedContent;
+  static String? _copiedText;
+
+  /// The copied content, if [text] (being pasted) is what was copied.
+  static List<Block>? _copiedContentFor(String? text) {
+    final copied = _copiedText;
+    if (text == null || copied == null || text.length < 2) return null;
+    return _normalizeLineBreaks(text) == copied ? _copiedContent : null;
+  }
+
+  static String _normalizeLineBreaks(String text) =>
+      text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+
+  /// Copies the selection: its plain text to the system clipboard, and its
+  /// content (formatting, pictures, tables) for pasting in an editor.
+  Future<void> copySelection() async {
+    final content = _editor.selectedContent;
+    if (content.isEmpty) return;
+    final text = _editor.selectedText;
+    _copiedContent = content;
+    _copiedText = text;
+    await Clipboard.setData(ClipboardData(text: text));
+  }
+
+  /// Copies the selection, then deletes it.
+  Future<void> cutSelection() async {
+    if (_editor.selection.isCollapsed) return;
+    final copied = copySelection();
+    _editor.deleteSelection();
+    await copied;
+  }
+
+  /// Pastes the system clipboard's text at the selection (as the copied
+  /// content, if it came from an editor).
+  Future<void> paste() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text;
+    if (!mounted || text == null || text.isEmpty) return;
+    final copied = _copiedContentFor(text);
+    if (copied != null) {
+      _editor.insertContent(copied);
+    } else {
+      _editor.insertText(_normalizeLineBreaks(text));
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Context menu and selection toolbar
+
+  final ContextMenuController _menu = ContextMenuController();
+
+  /// Shows Cut, Copy, Paste and Select all (as the platform draws them)
+  /// above [primaryAnchor], or below [secondaryAnchor] if there is no room.
+  void _showMenu(Offset primaryAnchor, [Offset? secondaryAnchor]) {
+    _menu.show(
+      context: context,
+      // Any touch or click outside the menu (the toolbar, a font list, the
+      // text) closes it, as in the platforms' own text fields.
+      contextMenuBuilder: (context) => TapRegion(
+        onTapOutside: (_) => _hideMenu(),
+        child: AdaptiveTextSelectionToolbar.buttonItems(
+          anchors: TextSelectionToolbarAnchors(
+            primaryAnchor: primaryAnchor,
+            secondaryAnchor: secondaryAnchor,
+          ),
+          buttonItems: _menuItems(),
+        ),
+      ),
+    );
+  }
+
+  void _hideMenu() {
+    if (!_menu.isShown) return;
+    _menu.remove();
+    _menuClosedAt = _touchClock.elapsed;
+  }
+
+  /// When the menu last closed: a tap on the caret that closed it (by
+  /// touching outside it) should not open it again.
+  Duration? _menuClosedAt;
+
+  bool get _menuJustClosed {
+    final closed = _menuClosedAt;
+    return closed != null &&
+        _touchClock.elapsed - closed < const Duration(milliseconds: 500);
+  }
+
+  List<ContextMenuButtonItem> _menuItems() {
+    void run(FutureOr<void> Function() action) {
+      _hideMenu();
+      _focusNode.requestFocus();
+      action();
+    }
+
+    final selected = !_editor.selection.isCollapsed;
+    return [
+      if (selected)
+        ContextMenuButtonItem(
+          type: ContextMenuButtonType.cut,
+          onPressed: () => run(cutSelection),
+        ),
+      if (selected)
+        ContextMenuButtonItem(
+          type: ContextMenuButtonType.copy,
+          onPressed: () => run(copySelection),
+        ),
+      ContextMenuButtonItem(
+        type: ContextMenuButtonType.paste,
+        onPressed: () => run(paste),
+      ),
+      ContextMenuButtonItem(
+        type: ContextMenuButtonType.selectAll,
+        onPressed: () => run(_editor.selectAll),
+      ),
+    ];
+  }
+
+  /// Right-click: the menu, at the pointer. Outside the selection, the
+  /// caret moves there first.
+  void _onSecondaryTap(TapUpDetails details) {
+    _focusNode.requestFocus();
+    final position = _positionAtGlobal(details.globalPosition);
+    final document = _editor.document;
+    final (start, end) = document.ordered(_editor.selection);
+    if (position != null &&
+        (document.compare(position, start) < 0 ||
+            document.compare(position, end) > 0)) {
+      _editor.setSelection(DocSelection.collapsed(position));
+    }
+    _showMenu(details.globalPosition);
+  }
+
+  /// Editors showing their own menu; the browser's is off while any is.
+  static int _ownMenus = 0;
+
+  void _disableBrowserMenu() {
+    if (!kIsWeb) return;
+    if (_ownMenus++ == 0 && BrowserContextMenu.enabled) {
+      BrowserContextMenu.disableContextMenu();
+    }
+  }
+
+  void _enableBrowserMenu() {
+    if (!kIsWeb) return;
+    if (--_ownMenus == 0 && !BrowserContextMenu.enabled) {
+      BrowserContextMenu.enableContextMenu();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Pointer
+
+  /// 1 = caret, 2 = word, 3 = paragraph.
+  int _clickCount = 0;
+  Duration? _lastClickTime;
+  Offset? _lastClickPosition;
+
+  /// What the last press selected (caret, word or paragraph); dragging
+  /// extends the selection from it in the same unit, like desktop editors.
+  DocSelection? _dragAnchor;
+  int _dragUnit = 1;
+
+  final Stopwatch _touchClock = Stopwatch()..start();
+
+  /// A table column (or the table's edge) is being dragged: the pointer
+  /// belongs to the table, not to text selection.
+  bool _resizingTable = false;
+
+  void _onPointerDown(PointerDownEvent event) {
+    _lastPointerKind = event.kind;
+    // A touch tap decides itself (see _onTouchTap).
+    if (event.kind != PointerDeviceKind.touch &&
+        event.buttons & kSecondaryButton == 0) {
+      _hideMenu();
+    }
+    if (event.kind != PointerDeviceKind.touch && _showHandles) {
+      setState(() => _showHandles = false);
+    }
+    // The table's resize handle, deeper in the tree, has already taken it.
+    if (_resizingTable) {
+      _dragAnchor = null;
+      return;
+    }
+    // Touch taps go through the tap recognizer so scrolling doesn't move the
+    // caret; mice, trackpads and styluses select immediately.
+    if (event.kind == PointerDeviceKind.touch) return;
+    if (event.buttons & kPrimaryButton == 0) return;
+    if (_linkModifierPressed) {
+      final href = _linkAtGlobal(event.position);
+      if (href != null && widget.onLinkTap != null) {
+        _dragAnchor = null;
+        widget.onLinkTap!(href);
+        return;
+      }
+    }
+    _press(event.position, event.timeStamp);
+  }
+
+  // ---------------------------------------------------------------------
+  // Links: ⌘/Ctrl-click opens, and the pointer becomes a hand over a link
+  // while that key is held.
+
+  Offset? _hoverPosition;
+  bool _overLink = false;
+
+  /// ⌘ on Apple platforms, Ctrl elsewhere, like other editors.
+  static bool get _linkModifierPressed {
+    final keyboard = HardwareKeyboard.instance;
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.macOS || TargetPlatform.iOS => keyboard.isMetaPressed,
+      _ => keyboard.isControlPressed,
+    };
+  }
+
+  /// The href of the link drawn under [global], if any.
+  String? _linkAtGlobal(Offset global) {
+    {
+      // Text and images, also in table cells.
+      for (final block in _editor.document.leaves) {
+        final box = _renderFor(block.id);
+        if (box == null || !box.attached) continue;
+        final local = box.globalToLocal(global);
+        if (!(Offset.zero & box.size).contains(local)) continue;
+        final index = box.characterAt(local);
+        if (index == null || block is! ParagraphBlock) return null;
+        final content = block.content;
+        for (final mark in content.marksOfChar(index)) {
+          if (mark.type == MarkType.link) return mark.href;
+        }
+        return null;
+      }
+    }
+    return null;
+  }
+
+  void _updateLinkCursor() {
+    final position = _hoverPosition;
+    final over =
+        widget.onLinkTap != null &&
+        position != null &&
+        _linkModifierPressed &&
+        _linkAtGlobal(position) != null;
+    if (over != _overLink && mounted) setState(() => _overLink = over);
+  }
+
+  void _onHover(PointerHoverEvent event) {
+    _hoverPosition = event.position;
+    _updateLinkCursor();
+  }
+
+  void _onExit(PointerExitEvent event) {
+    _hoverPosition = null;
+    _updateLinkCursor();
+  }
+
+  /// Pressing or releasing ⌘/Ctrl without moving the mouse updates the
+  /// cursor too. Never consumes the key.
+  bool _onModifiersChanged(KeyEvent event) {
+    if (_hoverPosition != null) _updateLinkCursor();
+    return false;
+  }
+
+  void _onPointerMove(PointerMoveEvent event) {
+    if (event.kind == PointerDeviceKind.touch || _resizingTable) return;
+    if (event.buttons & kPrimaryButton == 0 || _dragAnchor == null) return;
+    _dragTo(event.position);
+  }
+
+  void _onTouchTap(TapUpDetails details) {
+    if (details.kind != PointerDeviceKind.touch) return;
+    final before = _editor.selection;
+    final hadMenu = _menu.isShown || _menuJustClosed;
+    _hideMenu();
+    _press(details.globalPosition, _touchClock.elapsed);
+    final selection = _editor.selection;
+    if (!selection.isCollapsed) {
+      // A double tap selected a word, a triple tap the paragraph.
+      setState(() => _showHandles = true);
+      _showSelectionMenu();
+    } else if (_clickCount == 1 && selection == before && !hadMenu) {
+      // A tap on the caret: Paste and Select all.
+      _showSelectionMenu();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Touch selection: long press, handles
+
+  /// How the last pointer that touched the editor is driven.
+  PointerDeviceKind _lastPointerKind = PointerDeviceKind.mouse;
+
+  bool get _touching => _lastPointerKind == PointerDeviceKind.touch;
+
+  /// Selection handles are shown (once a touch made a selection, until the
+  /// selection collapses or a mouse is used).
+  bool _showHandles = false;
+
+  bool get _handlesVisible => _showHandles && !_editor.selection.isCollapsed;
+
+  /// The handles follow these, placed in the blocks holding the
+  /// selection's start and end (see EditorBlockBox.handleLinks).
+  final LayerLink _startLink = LayerLink();
+  final LayerLink _endLink = LayerLink();
+  final OverlayPortalController _handlesPortal = OverlayPortalController();
+
+  /// Bumped after each frame with handles, so they follow text that moved.
+  final ValueNotifier<int> _handlesTick = ValueNotifier(0);
+
+  static const double _handleRadius = 9;
+
+  List<LayerLink> _handleLinksFor(String blockId) {
+    if (!_handlesVisible) return const [];
+    final (start, end) = _editor.document.ordered(_editor.selection);
+    return [
+      if (start.blockId == blockId) _startLink,
+      if (end.blockId == blockId) _endLink,
+    ];
+  }
+
+  void _onLongPressStart(LongPressStartDetails details) {
+    if (!_touching) return;
+    _requestKeyboard();
+    final position = _positionAtGlobal(details.globalPosition);
+    if (position == null) return;
+    final word = _unitAt(position, 2);
+    _dragAnchor = word;
+    _dragUnit = 2;
+    _hideMenu();
+    _editor.setSelection(word);
+    setState(() => _showHandles = true);
+    HapticFeedback.selectionClick();
+  }
+
+  void _onLongPressMove(LongPressMoveUpdateDetails details) {
+    if (_touching) _dragTo(details.globalPosition);
+  }
+
+  void _onLongPressEnd(LongPressEndDetails details) {
+    if (!_touching) return;
+    setState(() => _showHandles = true);
+    _showSelectionMenu();
+  }
+
+  /// The caret rectangle of [position] in global coordinates.
+  Rect? _globalCaretRect(DocPosition position) {
+    final box = _renderFor(position.blockId);
+    if (box == null) return null;
+    final rect = box.caretRect(position.offset);
+    return rect.shift(box.localToGlobal(Offset.zero));
+  }
+
+  /// The cut/copy/paste toolbar above the selection (below it when there
+  /// is no room above).
+  void _showSelectionMenu() {
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final (start, end) = _editor.document.ordered(_editor.selection);
+      final top = _globalCaretRect(start);
+      final bottom = _globalCaretRect(end);
+      if (top == null || bottom == null) return;
+      _showMenu(
+        Offset((top.left + bottom.right) / 2, top.top),
+        Offset(
+          (top.left + bottom.right) / 2,
+          bottom.bottom + (_handlesVisible ? _handleRadius * 2 : 0),
+        ),
+      );
+    });
+  }
+
+  /// The selection end a handle is being dragged from: the other end stays.
+  DocPosition? _handleFixedEnd;
+  double _handleLineHeight = 0;
+
+  void _onHandleDragStart(bool isStart) {
+    final (start, end) = _editor.document.ordered(_editor.selection);
+    _handleFixedEnd = isStart ? end : start;
+    _handleLineHeight = _globalCaretRect(isStart ? start : end)?.height ?? 0;
+    _hideMenu();
+  }
+
+  void _onHandleDragUpdate(DragUpdateDetails details) {
+    final fixed = _handleFixedEnd;
+    if (fixed == null) return;
+    // The finger is on the knob, below the line: aim at the line itself.
+    final target = details.globalPosition.translate(
+      0,
+      -_handleRadius - _handleLineHeight / 2,
+    );
+    final position = _positionAtGlobal(target);
+    if (position == null || position == fixed) return;
+    _editor.setSelection(DocSelection(base: fixed, extent: position));
+  }
+
+  void _onHandleDragEnd() {
+    _handleFixedEnd = null;
+    _showSelectionMenu();
+  }
+
+  Widget _buildHandles(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: _handlesTick,
+      builder: (context, _, _) {
+        if (!_handlesVisible) return const SizedBox.shrink();
+        final (start, end) = _editor.document.ordered(_editor.selection);
+        return Stack(
+          children: [
+            _handle(start, _startLink, isStart: true),
+            _handle(end, _endLink, isStart: false),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _handle(
+    DocPosition position,
+    LayerLink link, {
+    required bool isStart,
+  }) {
+    final caret = _renderFor(position.blockId)?.caretRect(position.offset);
+    if (caret == null) return const SizedBox.shrink();
+    const touchSize = 40.0;
+    final color =
+        widget.caretColor ??
+        DefaultSelectionStyle.of(context).cursorColor ??
+        const Color(0xFF1A73E8);
+    return Positioned(
+      left: 0,
+      top: 0,
+      child: CompositedTransformFollower(
+        link: link,
+        showWhenUnlinked: false,
+        offset: Offset(caret.center.dx - touchSize / 2, caret.top),
+        child: GestureDetector(
+          key: ValueKey(
+            isStart ? 'selection-handle-start' : 'selection-handle-end',
+          ),
+          behavior: HitTestBehavior.translucent,
+          dragStartBehavior: DragStartBehavior.down,
+          onPanStart: (_) => _onHandleDragStart(isStart),
+          onPanUpdate: _onHandleDragUpdate,
+          onPanEnd: (_) => _onHandleDragEnd(),
+          onPanCancel: _onHandleDragEnd,
+          child: SizedBox(
+            width: touchSize,
+            height: caret.height + _handleRadius * 2 + 8,
+            child: CustomPaint(
+              painter: _HandlePainter(
+                color: color,
+                lineHeight: caret.height,
+                radius: _handleRadius,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _press(Offset global, Duration time) {
+    _requestKeyboard();
+    final lastTime = _lastClickTime;
+    final lastPosition = _lastClickPosition;
+    final repeated =
+        lastTime != null &&
+        lastPosition != null &&
+        time - lastTime <= kDoubleTapTimeout &&
+        (global - lastPosition).distance <= kDoubleTapSlop;
+    _clickCount = repeated ? (_clickCount % 3) + 1 : 1;
+    _lastClickTime = time;
+    _lastClickPosition = global;
+
+    final position = _positionAtGlobal(global);
+    if (position == null) return;
+    final image = _imageAtGlobal(global);
+    if (image != null && !HardwareKeyboard.instance.isShiftPressed) {
+      final whole = DocSelection(
+        base: DocPosition(image.id, 0),
+        extent: DocPosition(image.id, 1),
+      );
+      _dragAnchor = whole;
+      _dragUnit = 1;
+      _editor.setSelection(whole);
+      if (_clickCount == 2) widget.onImageRequested?.call();
+      return;
+    }
+    if (_clickCount == 1 && HardwareKeyboard.instance.isShiftPressed) {
+      final base = _editor.selection.base;
+      _dragAnchor = DocSelection.collapsed(base);
+      _dragUnit = 1;
+      _editor.setSelection(DocSelection(base: base, extent: position));
+      return;
+    }
+    final unit = _unitAt(position, _clickCount);
+    _dragAnchor = unit;
+    _dragUnit = _clickCount;
+    _editor.setSelection(unit);
+  }
+
+  void _dragTo(Offset global) {
+    final anchor = _dragAnchor;
+    final position = _positionAtGlobal(global);
+    if (anchor == null || position == null) return;
+    final document = _editor.document;
+    final (anchorStart, anchorEnd) = document.ordered(anchor);
+    final (unitStart, unitEnd) = document.ordered(_unitAt(position, _dragUnit));
+    _editor.setSelection(
+      document.compare(unitStart, anchorStart) < 0
+          ? DocSelection(base: anchorEnd, extent: unitStart)
+          : DocSelection(base: anchorStart, extent: unitEnd),
+    );
+  }
+
+  /// The caret (1), word (2) or whole paragraph (3) at [position].
+  DocSelection _unitAt(DocPosition position, int unit) {
+    final id = position.blockId;
+    switch (unit) {
+      case 2:
+        final box = _renderFor(id);
+        if (box == null) return DocSelection.collapsed(position);
+        final word = box.wordAt(position.offset);
+        return DocSelection(
+          base: DocPosition(id, word.start),
+          extent: DocPosition(id, word.end),
+        );
+      case 3:
+        return DocSelection(
+          base: DocPosition(id, 0),
+          extent: DocPosition(id, _editor.document.blockById(id).length),
+        );
+      default:
+        return DocSelection.collapsed(position);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Hit-testing and geometry
+
+  EditorBlockBox? _renderFor(String blockId) {
+    final object = _blockKeys[blockId]?.currentContext?.findRenderObject();
+    return object is EditorBlockBox && object.attached && object.hasSize
+        ? object
+        : null;
+  }
+
+  /// The image drawn under [global] (not just beside it), if any.
+  ImageBlock? _imageAtGlobal(Offset global) {
+    for (final block in _editor.document.leaves) {
+      if (block is! ImageBlock) continue;
+      final box = _renderFor(block.id);
+      if (box == null) continue;
+      if ((Offset.zero & box.size).contains(box.globalToLocal(global))) {
+        return block;
+      }
+    }
+    return null;
+  }
+
+  /// Image providers by src, so rebuilding doesn't decode embedded images
+  /// again (a new MemoryImage is a new image to Flutter).
+  final Map<String, ImageProvider?> _imageProviders = {};
+
+  ImageProvider? _providerFor(String src) {
+    if (_imageProviders.length > 64) {
+      final inUse = {
+        for (final b in _editor.document.leaves)
+          if (b is ImageBlock) b.src,
+      };
+      _imageProviders.removeWhere((src, _) => !inUse.contains(src));
+    }
+    return _imageProviders.putIfAbsent(src, () => widget.imageProvider(src));
+  }
+
+  /// Document position under [global]. Points between blocks go to the
+  /// nearest block; points above the first or below the last block go to the
+  /// document start or end. Only blocks currently laid out are considered.
+  DocPosition? _positionAtGlobal(Offset global) {
+    final document = _editor.document;
+    EditorBlockBox? best;
+    String? bestId;
+    var bestDistance = double.infinity;
+    for (final block in document.blocks) {
+      final box = _renderFor(block.id);
+      if (box == null) continue;
+      final dy = box.globalToLocal(global).dy;
+      final distance = dy < 0
+          ? -dy
+          : (dy > box.size.height ? dy - box.size.height : 0.0);
+      if (distance < bestDistance) {
+        best = box;
+        bestId = block.id;
+        bestDistance = distance;
+      }
+      if (distance == 0) break;
+    }
+    if (best == null || bestId == null) return null;
+
+    final local = best.globalToLocal(global);
+    if (local.dy < 0 && bestId == document.blocks.first.id) {
+      return document.start;
+    }
+    if (local.dy > best.size.height && bestId == document.blocks.last.id) {
+      return document.end;
+    }
+    final block = document.blockById(bestId);
+    if (block is TableBlock) return _positionInTable(block, best, global);
+    final clamped = Offset(local.dx, local.dy.clamp(0, best.size.height - 0.5));
+    return DocPosition(bestId, best.offsetAt(clamped));
+  }
+
+  /// Position for a point on (or near) [table]: in the cell under it (or
+  /// the nearest cell), at the nearest of that cell's blocks; just
+  /// before/after the table for points left/right of it.
+  DocPosition _positionInTable(
+    TableBlock table,
+    EditorBlockBox tableBox,
+    Offset global,
+  ) {
+    final local = tableBox.globalToLocal(global);
+    if (local.dx < 0) return DocPosition(table.id, 0);
+    if (local.dx > tableBox.size.width) return DocPosition(table.id, 1);
+    TableBlockCell? bestCell;
+    var bestDistance = double.infinity;
+    for (final cell in table.cells) {
+      final box = _cellBox(cell.id);
+      if (box == null) continue;
+      final distance = _distanceTo(box, global);
+      if (distance < bestDistance) {
+        bestCell = cell;
+        bestDistance = distance;
+      }
+      if (distance == 0) break;
+    }
+    // The block in the cell nearest to the point, by height.
+    EditorBlockBox? best;
+    String? bestId;
+    bestDistance = double.infinity;
+    for (final block in bestCell?.blocks ?? const <Block>[]) {
+      final box = _renderFor(block.id);
+      if (box == null) continue;
+      final dy = box.globalToLocal(global).dy;
+      final distance = dy < 0 ? -dy : math.max(0.0, dy - box.size.height);
+      if (distance < bestDistance) {
+        best = box;
+        bestId = block.id;
+        bestDistance = distance;
+      }
+    }
+    if (best == null || bestId == null) {
+      return DocPosition(table.id, tableBox.offsetAt(local));
+    }
+    final p = best.globalToLocal(global);
+    return DocPosition(
+      bestId,
+      best.offsetAt(
+        Offset(
+          p.dx.clamp(0.0, best.size.width),
+          p.dy.clamp(0.0, best.size.height - 0.5),
+        ),
+      ),
+    );
+  }
+
+  /// How far [global] is from [box] (0 inside it).
+  static double _distanceTo(RenderBox box, Offset global) {
+    final p = box.globalToLocal(global);
+    final dx = p.dx < 0 ? -p.dx : math.max(0.0, p.dx - box.size.width);
+    final dy = p.dy < 0 ? -p.dy : math.max(0.0, p.dy - box.size.height);
+    return dx * dx + dy * dy;
+  }
+
+  GlobalKey _cellKeyFor(String cellId) => _cellKeys.putIfAbsent(
+    cellId,
+    () => GlobalKey(debugLabel: 'cell $cellId'),
+  );
+
+  /// The laid-out box of table cell [cellId], with its padding.
+  RenderBox? _cellBox(String cellId) {
+    final object = _cellKeys[cellId]?.currentContext?.findRenderObject();
+    return object is RenderBox && object.attached && object.hasSize
+        ? object
+        : null;
+  }
+
+  /// The on-screen keyboard's height when last seen.
+  double _keyboardInset = 0;
+
+  /// When the on-screen keyboard opens or grows, the editor shrinks under
+  /// it: bring the caret back into view (once the new layout is done).
+  @override
+  void didChangeMetrics() {
+    if (!mounted) return;
+    final inset = View.of(context).viewInsets.bottom;
+    final grew = inset > _keyboardInset;
+    _keyboardInset = inset;
+    if (!grew || !_focusNode.hasFocus) return;
+    // Where the caret's bottom is in the scrolled content, measured now:
+    // once the editor shrinks, its line may be too far down to be laid out.
+    final caretBottom = _caretContentBottom();
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (caretBottom == null || !_scrollController.hasClients) {
+        return _showCaretOnScreen();
+      }
+      final position = _scrollController.position;
+      const margin = 8.0;
+      final visibleEnd = position.pixels + position.viewportDimension;
+      if (caretBottom + margin > visibleEnd) {
+        position.jumpTo(
+          (caretBottom + margin - position.viewportDimension).clamp(
+            position.minScrollExtent,
+            position.maxScrollExtent,
+          ),
+        );
+      }
+      SchedulerBinding.instance.addPostFrameCallback(
+        (_) => _showCaretOnScreen(),
+      );
+    });
+  }
+
+  /// The caret's bottom edge as a scroll offset of the editor's list.
+  double? _caretContentBottom() {
+    if (!_scrollController.hasClients) return null;
+    final extent = _editor.selection.extent;
+    final box = _renderFor(extent.blockId);
+    final viewport = _scrollController.position.context.notificationContext
+        ?.findRenderObject();
+    if (box == null || viewport is! RenderBox || !viewport.hasSize) {
+      return null;
+    }
+    final caret = box.caretRect(extent.offset);
+    final bottom = box.localToGlobal(caret.bottomLeft, ancestor: viewport).dy;
+    return _scrollController.position.pixels + bottom;
+  }
+
+  void _showCaretOnScreen() {
+    if (!mounted) return;
+    final extent = _editor.selection.extent;
+    final box = _renderFor(extent.blockId);
+    box?.showOnScreen(rect: box.caretRect(extent.offset).inflate(8));
+    // Already after layout: the hidden text box follows the caret now.
+    if (_focusNode.hasFocus) _updateImeGeometry();
+  }
+
+  Document? _ordinalsDocument;
+  List<int?> _ordinalsCache = const [];
+
+  /// List numbers, recomputed only when the document changes.
+  List<int?> _ordinals(Document document) {
+    if (!identical(document, _ordinalsDocument)) {
+      _ordinalsDocument = document;
+      _ordinalsCache = listOrdinals(document.blocks);
+    }
+    return _ordinalsCache;
+  }
+
+  GlobalKey _keyFor(String blockId) =>
+      _blockKeys.putIfAbsent(blockId, () => GlobalKey(debugLabel: blockId));
+
+  // ---------------------------------------------------------------------------
+  // Build
+
+  @override
+  Widget build(BuildContext context) {
+    final document = widget.controller.document;
+    final selection = widget.controller.selection;
+    final (start, end) = document.ordered(selection);
+    final startIndex = document.indexOf(start.blockId);
+    final endIndex = document.indexOf(end.blockId);
+
+    final style = DefaultTextStyle.of(context).style.merge(widget.style);
+    final selectionStyle = DefaultSelectionStyle.of(context);
+    final caretColor =
+        widget.caretColor ??
+        selectionStyle.cursorColor ??
+        const Color(0xFF1A73E8);
+    final selectionColor =
+        widget.selectionColor ??
+        selectionStyle.selectionColor ??
+        const Color(0x661A73E8);
+    final showCaret =
+        _focusNode.hasFocus && _caretVisible && selection.isCollapsed;
+    final look = _Look(
+      style: style,
+      selection: selection,
+      start: start,
+      end: end,
+      caretColor: caretColor,
+      selectionColor: selectionColor,
+      showCaret: showCaret,
+      selectedImage: _editor.selectedImage?.id,
+    );
+    final topSelected = selection.isCollapsed
+        ? null
+        : (first: startIndex, last: endIndex);
+
+    final editor = Focus(
+      focusNode: _focusNode,
+      autofocus: widget.autofocus,
+      onKeyEvent: _onKey,
+      child: MouseRegion(
+        cursor: _resizingTable
+            ? SystemMouseCursors.resizeColumn
+            : _overLink
+            ? SystemMouseCursors.click
+            : SystemMouseCursors.text,
+        onHover: _onHover,
+        onExit: _onExit,
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: _onPointerDown,
+          onPointerMove: _onPointerMove,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: _onTouchTap,
+            onSecondaryTapUp: _onSecondaryTap,
+            onLongPressStart: _onLongPressStart,
+            onLongPressMoveUpdate: _onLongPressMove,
+            onLongPressEnd: _onLongPressEnd,
+            child: ListView.builder(
+              controller: _scrollController,
+              padding: widget.padding,
+              itemCount: document.length,
+              itemBuilder: (context, i) => _blockView(
+                look,
+                document.blocks,
+                i,
+                ordinals: _ordinals(document),
+                selected: topSelected,
+                spacing: widget.paragraphSpacing,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (_handlesVisible || _handlesPortal.isShowing) {
+      // After layout: the handles' places depend on it, and the portal
+      // may not be shown or hidden during build.
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (!_handlesVisible) {
+          if (_handlesPortal.isShowing) _handlesPortal.hide();
+          return;
+        }
+        if (!_handlesPortal.isShowing) _handlesPortal.show();
+        _handlesTick.value++;
+      });
+    }
+    final withHandles = OverlayPortal(
+      controller: _handlesPortal,
+      overlayChildBuilder: _buildHandles,
+      child: editor,
+    );
+    final background = widget.backgroundColor;
+    return background == null
+        ? withHandles
+        : ColoredBox(color: background, child: withHandles);
+  }
+
+  /// The view of block [i] of [siblings] (the document's blocks, or a
+  /// table cell's). [selected] gives the indices in [siblings] of the
+  /// selection's first and last block, when the selection is (partly) in
+  /// this list; [spacing] goes between blocks.
+  Widget _blockView(
+    _Look look,
+    List<Block> siblings,
+    int i, {
+    required List<int?> ordinals,
+    required ({int first, int last})? selected,
+    required double spacing,
+  }) {
+    final block = siblings[i];
+    final start = look.start;
+    final end = look.end;
+    final selection = look.selection;
+    final inSelection =
+        selected != null && i >= selected.first && i <= selected.last;
+    final previous = i > 0 ? siblings[i - 1] : null;
+    final next = i + 1 < siblings.length ? siblings[i + 1] : null;
+    final bottom = next == null ? 0.0 : spacing;
+    switch (block) {
+      case ImageBlock():
+        return Padding(
+          padding: EdgeInsets.only(bottom: bottom),
+          child: Align(
+            alignment: switch (block.align) {
+              ImageAlign.left => Alignment.centerLeft,
+              ImageAlign.center => Alignment.center,
+              ImageAlign.right => Alignment.centerRight,
+            },
+            child: ImageBlockView(
+              key: _keyFor(block.id),
+              image: block,
+              provider: _providerFor(block.src),
+              caretColor: look.caretColor,
+              selectionColor: look.selectionColor,
+              highlighted:
+                  inSelection &&
+                  (i > selected.first || start.offset == 0) &&
+                  (i < selected.last || end.offset == 1),
+              showControls: look.selectedImage == block.id,
+              handleLinks: _handleLinksFor(block.id),
+              caretOffset: block.id == selection.extent.blockId
+                  ? selection.extent.offset
+                  : null,
+              showCaret: look.showCaret,
+              onResized: (width) => _editor.updateImage(block.id, width: width),
+              onAlign: (align) => _editor.updateImage(block.id, align: align),
+              onEdit: widget.onImageRequested,
+              onDelete: () {
+                _editor.selectImage(block.id);
+                _editor.deleteSelection();
+                _focusNode.requestFocus();
+              },
+            ),
+          ),
+        );
+      case TableBlock():
+        return Padding(
+          padding: EdgeInsets.only(bottom: bottom),
+          // Left-aligned at its own width (narrower than the page when its
+          // columns have widths).
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: _tableView(
+              block,
+              look,
+              highlighted:
+                  inSelection &&
+                  (i > selected.first ||
+                      (start.blockId == block.id && start.offset == 0)) &&
+                  (i < selected.last ||
+                      (end.blockId == block.id && end.offset == 1)),
+            ),
+          ),
+        );
+      case ParagraphBlock(:final format):
+        final type = format.type;
+        final grouped = type == BlockType.quote || type == BlockType.codeBlock;
+        final sameAsNext = next is ParagraphBlock && next.type == type;
+        final sameAsPrevious =
+            previous is ParagraphBlock && previous.type == type;
+        final textStyle = widget.styles.blockStyle(type, look.style);
+        final gap = next == null
+            ? 0.0
+            : grouped && sameAsNext
+            ? 0.0
+            : type.isList && next is ParagraphBlock && next.type.isList
+            ? spacing / 2
+            : spacing;
+        return Padding(
+          padding: EdgeInsets.only(bottom: gap),
+          child: BlockFrame(
+            format: format,
+            textStyle: textStyle,
+            styles: widget.styles,
+            ordinal: ordinals[i],
+            groupStart: !sameAsPrevious,
+            groupEnd: !sameAsNext,
+            child: ParagraphBlockView(
+              key: _keyFor(block.id),
+              content: block.content,
+              style: textStyle,
+              styles: widget.styles,
+              caretColor: look.caretColor,
+              selectionColor: look.selectionColor,
+              selection: inSelection
+                  ? TextRange(
+                      start: i == selected.first ? start.offset : 0,
+                      end: i == selected.last ? end.offset : block.length,
+                    )
+                  : null,
+              selectsLineBreak: inSelection && i < selected.last,
+              composing:
+                  block.id == _imeBlockId &&
+                      !_composing.isCollapsed &&
+                      _composing.end <= block.length
+                  ? _composing
+                  : null,
+              caretOffset: block.id == selection.extent.blockId
+                  ? selection.extent.offset
+                  : null,
+              showCaret: look.showCaret,
+              handleLinks: _handleLinksFor(block.id),
+            ),
+          ),
+        );
+    }
+  }
+
+  Widget _tableView(TableBlock table, _Look look, {required bool highlighted}) {
+    final document = _editor.document;
+    final selection = look.selection;
+    final cellRange = document.cellRange(selection);
+    final selectedCells = cellRange?.table.id == table.id ? cellRange : null;
+    // A selection inside one cell is drawn by that cell's blocks; selected
+    // cells are tinted by the table instead.
+    final selectionCell = selection.isCollapsed
+        ? null
+        : document.cellOf(look.start.blockId);
+    final inOneCell =
+        selectionCell != null &&
+        document.cellOf(look.end.blockId)?.id == selectionCell.id;
+    final headerLook = look.copyWith(
+      style: look.style.copyWith(fontWeight: FontWeight.bold),
+    );
+    return TableBlockView(
+      key: _keyFor(table.id),
+      table: table,
+      styles: widget.styles,
+      caretColor: look.caretColor,
+      selectionColor: look.selectionColor,
+      highlighted: highlighted,
+      selectedCells: selectedCells,
+      caretOffset: table.id == selection.extent.blockId
+          ? selection.extent.offset
+          : null,
+      showCaret: look.showCaret,
+      cellKey: (cell) => _cellKeyFor(cell.id),
+      handleLinks: _handleLinksFor(table.id),
+      onColumnWidthsChanged: (widths) =>
+          _editor.setTableColumnWidths(table.id, widths),
+      onResizeStart: () => setState(() => _resizingTable = true),
+      onResizeEnd: () => setState(() => _resizingTable = false),
+      cellBuilder: (cell, row, column) {
+        final selected = inOneCell && selectionCell.id == cell.id
+            ? (
+                first: document.indexInParent(look.start.blockId),
+                last: document.indexInParent(look.end.blockId),
+              )
+            : null;
+        final ordinals = listOrdinals(cell.blocks);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var k = 0; k < cell.blocks.length; k++)
+              _blockView(
+                table.headerRow && row == 0 ? headerLook : look,
+                cell.blocks,
+                k,
+                ordinals: ordinals,
+                selected: selected,
+                spacing: widget.paragraphSpacing / 2,
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// What every block view needs to know about the editor's state and look.
+class _Look {
+  const _Look({
+    required this.style,
+    required this.selection,
+    required this.start,
+    required this.end,
+    required this.caretColor,
+    required this.selectionColor,
+    required this.showCaret,
+    required this.selectedImage,
+  });
+
+  final TextStyle style;
+  final DocSelection selection;
+
+  /// The selection's ends in document order.
+  final DocPosition start;
+  final DocPosition end;
+  final Color caretColor;
+  final Color selectionColor;
+  final bool showCaret;
+
+  /// The id of the image selected on its own (showing its controls).
+  final String? selectedImage;
+
+  _Look copyWith({TextStyle? style}) => _Look(
+    style: style ?? this.style,
+    selection: selection,
+    start: start,
+    end: end,
+    caretColor: caretColor,
+    selectionColor: selectionColor,
+    showCaret: showCaret,
+    selectedImage: selectedImage,
+  );
+}
+
+/// A touch selection handle: a thin bar along the line and a round knob
+/// under it, to drag with a finger.
+class _HandlePainter extends CustomPainter {
+  _HandlePainter({
+    required this.color,
+    required this.lineHeight,
+    required this.radius,
+  });
+
+  final Color color;
+  final double lineHeight;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    final x = size.width / 2;
+    canvas.drawRect(Rect.fromLTWH(x - 1, 0, 2, lineHeight), paint);
+    canvas.drawCircle(Offset(x, lineHeight + radius), radius, paint);
+  }
+
+  @override
+  bool shouldRepaint(_HandlePainter old) =>
+      old.color != color ||
+      old.lineHeight != lineHeight ||
+      old.radius != radius;
+}

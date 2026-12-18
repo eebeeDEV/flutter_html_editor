@@ -1,0 +1,6 @@
+#include "Generated.xcconfig"
+
+// Xcode 27's lipo checks one architecture at a time, but Flutter's build
+// asks it to check "arm64 x86_64" together and fails. Building the
+// simulator app for Apple Silicon only avoids that check.
+ARCHS[sdk=iphonesimulator*] = arm64
