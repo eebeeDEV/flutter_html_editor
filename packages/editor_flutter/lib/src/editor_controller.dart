@@ -24,6 +24,13 @@ class EditorController extends ChangeNotifier {
   factory EditorController.fromHtml(String html, {bool readOnly = false}) =>
       EditorController(document: parseHtml(html), readOnly: readOnly);
 
+  /// Reads [markdown] (CommonMark with GitHub's tables); see
+  /// `parseMarkdown`.
+  factory EditorController.fromMarkdown(
+    String markdown, {
+    bool readOnly = false,
+  }) => EditorController(document: parseMarkdown(markdown), readOnly: readOnly);
+
   final Editor editor;
 
   /// Whether the user can change the document. Read-only, the editor
@@ -50,6 +57,12 @@ class EditorController extends ChangeNotifier {
 
   /// The current document as HTML; see `serializeHtml`.
   String toHtml() => serializeHtml(editor.document);
+
+  /// The current document as Markdown; see `serializeMarkdown`. What
+  /// Markdown can't say (colours, alignment, a picture's size, ...) is
+  /// left out, or with [keepHtml] written as HTML inside the Markdown.
+  String toMarkdown({bool keepHtml = false}) =>
+      serializeMarkdown(editor.document, keepHtml: keepHtml);
 
   Document get document => editor.document;
   DocSelection get selection => editor.selection;

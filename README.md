@@ -5,7 +5,8 @@ A rich-text / HTML editor for Flutter, built without third-party editor packages
 ```
 packages/
   editor_core/      pure Dart, zero runtime deps: document model, formatting,
-                    operations, selection, undo/redo, HTML parse/serialize
+                    operations, selection, undo/redo, HTML and Markdown
+                    parse/serialize
   editor_flutter/   Flutter widget: custom render objects, caret, selection,
                     keyboard + IME input
 example/            demo app
@@ -204,6 +205,16 @@ to it.
     `dropImages: false` turns it off; `maxDroppedImageBytes` limits size
     (10 MB). The image bar is now placed with
     `OverlayPortal.overlayChildLayoutBuilder` (its tooltips work again).
+24. ✅ Markdown in and out: `parseMarkdown` / `EditorController.fromMarkdown`
+    read CommonMark with GitHub's tables, `~~strikethrough~~` and bare
+    `https://` links (the Markdown becomes HTML, read by `parseHtml`, so
+    HTML inside it is kept and made safe). `serializeMarkdown` /
+    `controller.toMarkdown()` write it back: what Markdown has no syntax
+    for (underline, colours, fonts, alignment, picture size and
+    placement, captions, table styling, merged cells) is left out, or
+    with `keepHtml: true` written as HTML inside the Markdown, which
+    reads back to the same document. The demo's code panel switches
+    between HTML and Markdown, and Load takes either.
 
 ## Known gaps
 
@@ -252,6 +263,13 @@ to it.
   administrator gets no drops from Explorer. Linux, iOS and Android take
   no drops. In a browser, the drop position assumes the app fills the
   page.
+- Markdown: reading follows CommonMark's rules for what people write,
+  not every corner of the specification (link titles over several lines,
+  tabs inside lines, list items that start with a blank line and then
+  code). Code block languages and link titles are dropped (the editor
+  has neither). Without `keepHtml`, a table always gets the first row as
+  its header (Markdown tables need one), and a cell's lines and pictures
+  join into one line.
 - Embedded images are stored in the HTML as base64, so large pictures make
   large documents; apps can upload files and insert URLs instead.
 - On the web, pictures from servers without CORS headers are shown with a
