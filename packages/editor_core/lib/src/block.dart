@@ -28,7 +28,10 @@ enum BlockType {
   bulletList,
   numberedList,
   quote,
-  codeBlock;
+  codeBlock,
+
+  /// A picture's caption: the line under an image, `<figcaption>` in HTML.
+  caption;
 
   bool get isList => this == bulletList || this == numberedList;
   bool get isHeading =>

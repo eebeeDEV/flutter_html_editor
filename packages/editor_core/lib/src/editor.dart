@@ -451,6 +451,53 @@ class Editor {
     selectBlock(blockId);
   }
 
+  /// The caption of image [imageId]: the caption line right after it, if
+  /// there is one.
+  ParagraphBlock? captionOf(String imageId) {
+    _document.image(imageId);
+    final siblings = _document.siblingsOf(imageId);
+    final index = _document.indexInParent(imageId);
+    final next = index + 1 < siblings.length ? siblings[index + 1] : null;
+    if (next is ParagraphBlock && next.type == BlockType.caption) return next;
+    return null;
+  }
+
+  static BlockAlignment _captionAlignment(ImageAlign align) => switch (align) {
+    ImageAlign.left => BlockAlignment.left,
+    ImageAlign.center => BlockAlignment.center,
+    ImageAlign.right => BlockAlignment.right,
+  };
+
+  /// Puts the caret in the caption of image [imageId], adding an empty one
+  /// (aligned like the image) if it has none. Enter at the caption's end
+  /// goes on with a normal paragraph; Backspace in an empty one removes it.
+  void editCaption(String imageId) {
+    final existing = captionOf(imageId);
+    if (existing != null) {
+      setSelection(
+        DocSelection.collapsed(DocPosition(existing.id, existing.length)),
+      );
+      return;
+    }
+    final image = _document.image(imageId);
+    final caption = ParagraphBlock(
+      id: _newBlockId(),
+      format: BlockFormat(BlockType.caption, 0, _captionAlignment(image.align)),
+    );
+    final tx = _TransactionBuilder(this);
+    tx.add(
+      InsertBlock(
+        _document.indexInParent(imageId) + 1,
+        caption,
+        cellId: _document.parentOf(imageId),
+      ),
+    );
+    tx.commit(
+      DocSelection.collapsed(DocPosition(caption.id, 0)),
+      EditKind.other,
+    );
+  }
+
   /// Changes image [blockId]: its source, description, width (or back to
   /// its own size with [clearWidth]) or alignment. One undo step.
   void updateImage(
@@ -472,6 +519,17 @@ class Editor {
     if (after == before) return;
     final tx = _TransactionBuilder(this);
     tx.add(ReplaceBlock(before, after));
+    // Its caption keeps lined up with it.
+    final caption = captionOf(blockId);
+    if (caption != null && after.align != before.align) {
+      tx.add(
+        SetBlockFormat(
+          caption.id,
+          caption.format,
+          caption.format.copyWith(alignment: _captionAlignment(after.align)),
+        ),
+      );
+    }
     tx.commit(_selection, EditKind.other);
   }
 
@@ -949,6 +1007,8 @@ class Editor {
     final BlockFormat target;
     if (format.type.isList && format.indent > 0) {
       target = format.copyWith(indent: format.indent - 1);
+    } else if (format.type == BlockType.caption) {
+      target = BlockFormat.paragraph;
     } else if (format.type.isList ||
         format.type == BlockType.quote ||
         format.type == BlockType.codeBlock) {
@@ -964,7 +1024,10 @@ class Editor {
 
   BlockFormat? _formatAfterSplit(_TransactionBuilder tx, DocPosition at) {
     final block = tx.document.paragraph(at.blockId);
-    return block.type.isHeading && at.offset == block.length
+    if (at.offset != block.length) return null;
+    // After a caption, a plain paragraph (not aligned like the picture).
+    if (block.type == BlockType.caption) return BlockFormat.paragraph;
+    return block.type.isHeading
         ? block.format.copyWith(type: BlockType.paragraph)
         : null;
   }
@@ -1030,7 +1093,9 @@ class Editor {
       );
       return;
     }
-    if (block.type != BlockType.paragraph) {
+    // A caption goes on below, like a paragraph: an empty one after its
+    // picture is removed.
+    if (block.type != BlockType.paragraph && block.type != BlockType.caption) {
       final target = block.type.isList && block.indent > 0
           ? block.format.copyWith(indent: block.indent - 1)
           : block.format.copyWith(type: BlockType.paragraph, indent: 0);

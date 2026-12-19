@@ -518,6 +518,7 @@ class _BlockTypeMenu extends StatelessWidget {
     BlockType.heading2: ('Heading 2', '2'),
     BlockType.heading3: ('Heading 3', '3'),
     BlockType.codeBlock: ('Code block', 'C'),
+    BlockType.caption: ('Caption', null),
   };
 
   @override
@@ -549,11 +550,13 @@ class _BlockTypeMenu extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(child: Text(name)),
-                const SizedBox(width: 24),
-                Text(
-                  _shortcut('$alt$key'),
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
+                if (key != null) ...[
+                  const SizedBox(width: 24),
+                  Text(
+                    _shortcut('$alt$key'),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
               ],
             ),
           ),

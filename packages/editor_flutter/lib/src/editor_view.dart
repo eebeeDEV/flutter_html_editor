@@ -2507,7 +2507,14 @@ class _EditorViewState extends State<EditorView>
         selected != null && i >= selected.first && i <= selected.last;
     final previous = i > 0 ? siblings[i - 1] : null;
     final next = i + 1 < siblings.length ? siblings[i + 1] : null;
-    final bottom = next == null ? 0.0 : spacing;
+    final bottom = next == null
+        ? 0.0
+        // A caption sits close under its picture.
+        : block is ImageBlock &&
+              next is ParagraphBlock &&
+              next.type == BlockType.caption
+        ? spacing / 3
+        : spacing;
     switch (block) {
       case ImageBlock():
         return Padding(
@@ -2536,6 +2543,10 @@ class _EditorViewState extends State<EditorView>
               showCaret: look.showCaret,
               onResized: (width) => _editor.updateImage(block.id, width: width),
               onAlign: (align) => _editor.updateImage(block.id, align: align),
+              onCaption: () {
+                _editor.editCaption(block.id);
+                _focusNode.requestFocus();
+              },
               onEdit: widget.onImageRequested,
               onDelete: () {
                 _editor.selectImage(block.id);

@@ -39,7 +39,7 @@ const double _minWidth = 24;
 
 /// An image block: the picture, a highlight when selected, the caret just
 /// before or after it, and, when it is the selection, a resize handle and a
-/// small bar (alignment, edit, delete) floating above it.
+/// small bar (alignment, caption, edit, delete) floating above it.
 class ImageBlockView extends StatefulWidget {
   const ImageBlockView({
     super.key,
@@ -54,6 +54,7 @@ class ImageBlockView extends StatefulWidget {
     this.handleLinks = const [],
     this.onResized,
     this.onAlign,
+    this.onCaption,
     this.onEdit,
     this.onDelete,
   });
@@ -81,6 +82,9 @@ class ImageBlockView extends StatefulWidget {
 
   final ValueChanged<double>? onResized;
   final ValueChanged<ImageAlign>? onAlign;
+
+  /// Adds a caption under the image, or goes to the one it has.
+  final VoidCallback? onCaption;
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
 
@@ -284,6 +288,7 @@ class _ImageBlockViewState extends State<ImageBlockView> {
           child: _ImageBar(
             align: align,
             onAlign: widget.onAlign,
+            onCaption: widget.onCaption,
             onEdit: widget.onEdit,
             onDelete: widget.onDelete,
           ),
@@ -293,17 +298,19 @@ class _ImageBlockViewState extends State<ImageBlockView> {
   }
 }
 
-/// Alignment, edit and delete buttons for the selected image.
+/// Alignment, caption, edit and delete buttons for the selected image.
 class _ImageBar extends StatelessWidget {
   const _ImageBar({
     required this.align,
     this.onAlign,
+    this.onCaption,
     this.onEdit,
     this.onDelete,
   });
 
   final ImageAlign align;
   final ValueChanged<ImageAlign>? onAlign;
+  final VoidCallback? onCaption;
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
 
@@ -346,10 +353,11 @@ class _ImageBar extends StatelessWidget {
                   onAlign == null ? null : () => onAlign!(value),
                   active: value == align,
                 ),
-              if (onEdit != null) ...[
-                const SizedBox(width: 4),
+              if (onCaption != null || onEdit != null) const SizedBox(width: 4),
+              if (onCaption != null)
+                button(Icons.short_text, 'Caption', onCaption),
+              if (onEdit != null)
                 button(Icons.edit_outlined, 'Edit image', onEdit),
-              ],
               if (onDelete != null)
                 button(Icons.delete_outline, 'Delete image', onDelete),
             ],

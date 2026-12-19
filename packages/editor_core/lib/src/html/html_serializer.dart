@@ -51,12 +51,18 @@ void _writeBlocks(StringBuffer out, List<Block> blocks) {
     group = null;
   }
 
-  for (final block in blocks) {
+  for (final (i, block) in blocks.indexed) {
     switch (block) {
       case ImageBlock():
         closeGroup();
         closeLists(0);
-        out.write('${_imageHtml(block)}\n');
+        final next = i + 1 < blocks.length ? blocks[i + 1] : null;
+        if (next is ParagraphBlock && next.type == BlockType.caption) {
+          // Written with its caption, below.
+          out.write('<figure>${_imageHtml(block)}');
+        } else {
+          out.write('${_imageHtml(block)}\n');
+        }
       case TableBlock():
         closeGroup();
         closeLists(0);
@@ -68,6 +74,14 @@ void _writeBlocks(StringBuffer out, List<Block> blocks) {
         switch (type) {
           case BlockType.paragraph:
             out.write('<p$align>${_inline(content)}</p>\n');
+          case BlockType.caption:
+            // After its image, inside the <figure> opened there; on its own,
+            // in a figure of its own.
+            final previous = i > 0 ? blocks[i - 1] : null;
+            if (previous is! ImageBlock) out.write('<figure>');
+            out.write(
+              '<figcaption$align>${_inline(content)}</figcaption></figure>\n',
+            );
           case BlockType.heading1 || BlockType.heading2 || BlockType.heading3:
             final level = type.index - BlockType.heading1.index + 1;
             out.write('<h$level$align>${_inline(content)}</h$level>\n');

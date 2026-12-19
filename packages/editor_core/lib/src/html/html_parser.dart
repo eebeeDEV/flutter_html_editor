@@ -284,6 +284,7 @@ const _droppedElements = {
 };
 
 const _containerElements = {
+  'figcaption',
   'ul',
   'ol',
   'li',
@@ -1052,6 +1053,8 @@ class _DocumentBuilder {
           return const BlockFormat(BlockType.heading3);
         case 'pre':
           return const BlockFormat(BlockType.codeBlock);
+        case 'figcaption':
+          return const BlockFormat(BlockType.caption);
       }
     }
     return containers.contains('blockquote')

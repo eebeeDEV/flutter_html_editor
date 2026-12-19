@@ -223,6 +223,49 @@ void main() {
     expect(find.byKey(const ValueKey('image-resize-handle')), findsNothing);
   });
 
+  testWidgets('image bar: Caption adds one under the image, styled', (
+    tester,
+  ) async {
+    await pumpEditor(tester, align: ImageAlign.center, toolbar: true);
+    controller.editor.selectImage('i');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Caption'));
+    await tester.pump();
+    final caption = controller.editor.captionOf('i')!;
+    expect(
+      controller.selection,
+      DocSelection.collapsed(DocPosition(caption.id, 0)),
+    );
+    expect(caption.format.alignment, BlockAlignment.center);
+    expect(focus.hasFocus, isTrue);
+    // The toolbar names it.
+    expect(find.text('Caption'), findsOneWidget);
+
+    controller.editor.insertText('A cat on a mat');
+    await tester.pump();
+    final view = tester.widget<ParagraphBlockView>(
+      find.byWidgetPredicate(
+        (w) =>
+            w is ParagraphBlockView &&
+            w.key.toString().endsWith(' ${caption.id}]'),
+      ),
+    );
+    const styles = EditorStyles();
+    expect(view.style.color, styles.captionTextColor);
+    expect(view.style.fontSize, lessThan(16));
+
+    // Pressed again with the caption there: back to its end, no new one.
+    controller.editor.selectImage('i');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Caption'));
+    await tester.pump();
+    expect(controller.document.blocks.length, 4);
+    expect(
+      controller.selection,
+      DocSelection.collapsed(DocPosition(caption.id, 14)),
+    );
+  });
+
   testWidgets('toolbar: insert an image from an address', (tester) async {
     await pumpEditor(tester, toolbar: true);
     controller.editor.setSelection(
