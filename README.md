@@ -157,12 +157,16 @@ to it.
     works too. The pointer becomes an arrow there (the system's resize
     arrows: Flutter can't show custom pointers). Also
     `Editor.selectTableRows` and `selectTableColumns`.
+17. ✅ Windows clipboard: copy and paste carry HTML ("HTML Format")
+    as well as text, so formatting comes in from Word, browsers and other
+    apps and goes out to them. Called from Dart through `dart:ffi` (no
+    plugin, no package). Not yet tried on a real Windows machine.
 
 ## Known gaps
 
 - Desktop-first: only tested in widget tests and on macOS so far.
-- Windows and Linux have no native clipboard code yet: they copy and
-  paste plain text (rich paste still works between editors in the app).
+- Linux has no native clipboard code yet: it copies and pastes plain
+  text (rich paste still works between editors in the app).
 - On the web, Cmd/Ctrl+C/X/V carry HTML through the browser's clipboard
   events; the menu's Copy and Paste ask the browser's clipboard API
   instead, which may ask for permission or fall back to plain text.

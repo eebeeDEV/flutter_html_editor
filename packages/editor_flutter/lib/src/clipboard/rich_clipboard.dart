@@ -20,9 +20,10 @@ class RichClipboardData {
 /// The system clipboard with HTML as well as plain text: Flutter's own
 /// [Clipboard] only carries plain text.
 ///
-/// Native code in this package handles macOS, iOS and Android; browsers use
-/// their clipboard API (reading may ask the user for permission). Elsewhere
-/// (Windows, Linux) it falls back to plain text.
+/// Native code in this package handles macOS, iOS and Android, and Dart
+/// calls Windows' clipboard directly (dart:ffi); browsers use their
+/// clipboard API (reading may ask the user for permission). Linux falls
+/// back to plain text.
 abstract final class RichClipboard {
   /// Puts [text], and [html] if given, on the clipboard, replacing what was
   /// there.
