@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'inline_text.dart';
 
 /// A top-level unit of a [Document]: a paragraph (heading, list item, ...),
@@ -217,8 +219,17 @@ final class ImageBlock extends Block {
 /// blocks in it use it); positions are always in its blocks, which have
 /// ids of their own.
 final class TableBlockCell {
-  TableBlockCell({required this.id, required List<Block> blocks})
-    : blocks = List.unmodifiable(blocks) {
+  /// [rowSpan] and [columnSpan] make a merged cell, covering that many
+  /// rows and columns from its own place (see [TableBlock]).
+  TableBlockCell({
+    required this.id,
+    required List<Block> blocks,
+    this.rowSpan = 1,
+    this.columnSpan = 1,
+  }) : blocks = List.unmodifiable(blocks) {
+    if (rowSpan < 1 || columnSpan < 1) {
+      throw ArgumentError('Cell "$id" spans must be at least 1.');
+    }
     if (this.blocks.isEmpty) {
       throw ArgumentError('Table cell "$id" needs at least one block.');
     }
@@ -231,7 +242,10 @@ final class TableBlockCell {
   factory TableBlockCell.empty({
     required String id,
     required String paragraphId,
-  }) => TableBlockCell(id: id, blocks: [ParagraphBlock(id: paragraphId)]);
+  }) => TableBlockCell(
+    id: id,
+    blocks: [ParagraphBlock(id: paragraphId)],
+  );
 
   /// A cell with one paragraph of [content].
   factory TableBlockCell.text(
@@ -245,6 +259,13 @@ final class TableBlockCell {
 
   final String id;
   final List<Block> blocks;
+
+  /// How many rows and columns the cell covers (1 unless it is merged).
+  final int rowSpan;
+  final int columnSpan;
+
+  /// Whether it covers more than its own place.
+  bool get isMerged => rowSpan > 1 || columnSpan > 1;
 
   /// The text of its paragraphs (image descriptions for images), one per
   /// line.
@@ -264,13 +285,24 @@ final class TableBlockCell {
       blocks.first is ParagraphBlock &&
       (blocks.first as ParagraphBlock).content.isEmpty;
 
-  TableBlockCell copyWith({String? id, List<Block>? blocks}) =>
-      TableBlockCell(id: id ?? this.id, blocks: blocks ?? this.blocks);
+  TableBlockCell copyWith({
+    String? id,
+    List<Block>? blocks,
+    int? rowSpan,
+    int? columnSpan,
+  }) => TableBlockCell(
+    id: id ?? this.id,
+    blocks: blocks ?? this.blocks,
+    rowSpan: rowSpan ?? this.rowSpan,
+    columnSpan: columnSpan ?? this.columnSpan,
+  );
 
   @override
   bool operator ==(Object other) {
     if (other is! TableBlockCell ||
         other.id != id ||
+        other.rowSpan != rowSpan ||
+        other.columnSpan != columnSpan ||
         other.blocks.length != blocks.length) {
       return false;
     }
@@ -281,10 +313,13 @@ final class TableBlockCell {
   }
 
   @override
-  int get hashCode => Object.hash(id, Object.hashAll(blocks));
+  int get hashCode =>
+      Object.hash(id, rowSpan, columnSpan, Object.hashAll(blocks));
 
   @override
-  String toString() => 'TableBlockCell($id, $blocks)';
+  String toString() =>
+      'TableBlockCell($id${isMerged ? ', ${rowSpan}x$columnSpan' : ''}, '
+      '$blocks)';
 }
 
 /// A table: rows of [TableBlockCell]s, each holding its own paragraphs and
@@ -300,8 +335,15 @@ final class TableBlockCell {
 /// [columnWidths] are in logical pixels, one per column; the table is as
 /// wide as their sum (shrunk to fit if the page is narrower). Without
 /// them, the table fills the page's width with equal columns.
+///
+/// Merged cells: a cell with a [TableBlockCell.rowSpan] or
+/// [TableBlockCell.columnSpan] over 1 covers the places to its right and
+/// below. The cells in those places stay in [rows] (so every row has
+/// [columnCount] cells) but are hidden: they hold no positions, [cells]
+/// leaves them out, and they should be empty.
 final class TableBlock extends Block {
-  /// [rows] must be rectangular, with at least one row and one column.
+  /// [rows] must be rectangular, with at least one row and one column,
+  /// and merged cells must fit in the table without overlapping.
   TableBlock({
     required super.id,
     required List<List<TableBlockCell>> rows,
@@ -329,7 +371,42 @@ final class TableBlock extends Block {
         throw ArgumentError('Column widths must be positive: $widths.');
       }
     }
+    // Which cell shows at each place: row by row, a cell not covered by an
+    // earlier one shows itself and covers its span.
+    final columns = columnCount;
+    final owners = List<int>.filled(rowCount * columns, -1);
+    for (var r = 0; r < rowCount; r++) {
+      for (var c = 0; c < columns; c++) {
+        final cell = this.rows[r][c];
+        if (owners[r * columns + c] != -1) {
+          if (cell.isMerged) {
+            throw ArgumentError(
+              'Merged cell "${cell.id}" overlaps another merged cell.',
+            );
+          }
+          continue;
+        }
+        if (r + cell.rowSpan > rowCount || c + cell.columnSpan > columns) {
+          throw ArgumentError('Merged cell "${cell.id}" goes past the table.');
+        }
+        for (var rr = r; rr < r + cell.rowSpan; rr++) {
+          for (var cc = c; cc < c + cell.columnSpan; cc++) {
+            if (owners[rr * columns + cc] != -1) {
+              throw ArgumentError(
+                'Merged cell "${cell.id}" overlaps another merged cell.',
+              );
+            }
+            owners[rr * columns + cc] = r * columns + c;
+          }
+        }
+      }
+    }
+    _owners = owners;
   }
+
+  /// For each place (row * columnCount + column), the place of the cell
+  /// shown there.
+  late final List<int> _owners;
 
   /// The narrowest a column can be made, in logical pixels.
   static const double minColumnWidth = 24;
@@ -368,10 +445,173 @@ final class TableBlock extends Block {
   int get rowCount => rows.length;
   int get columnCount => rows.first.length;
 
-  /// All cells, row by row.
-  Iterable<TableBlockCell> get cells => rows.expand((row) => row);
+  /// The cells that show, row by row: all of them, except those hidden
+  /// under merged cells.
+  Iterable<TableBlockCell> get cells sync* {
+    for (var r = 0; r < rowCount; r++) {
+      for (var c = 0; c < columnCount; c++) {
+        if (!isCovered(r, c)) yield rows[r][c];
+      }
+    }
+  }
 
+  /// Every cell, hidden ones too, row by row.
+  Iterable<TableBlockCell> get allCells => rows.expand((row) => row);
+
+  /// The cell at [row], [column] in [rows] (hidden or not).
   TableBlockCell cellAt(int row, int column) => rows[row][column];
+
+  /// Whether the place [row], [column] is covered by a merged cell that
+  /// starts elsewhere.
+  bool isCovered(int row, int column) =>
+      _owners[row * columnCount + column] != row * columnCount + column;
+
+  /// Where the cell shown at [row], [column] starts.
+  (int row, int column) ownerOf(int row, int column) {
+    final owner = _owners[row * columnCount + column];
+    return (owner ~/ columnCount, owner % columnCount);
+  }
+
+  /// The cell shown at [row], [column]: the merged cell covering it, or
+  /// the cell itself.
+  TableBlockCell cellShownAt(int row, int column) {
+    final (r, c) = ownerOf(row, column);
+    return rows[r][c];
+  }
+
+  /// The cells shown in [row], left to right, with the column each starts
+  /// in (a cell merged across rows counts in each of them).
+  List<(int column, TableBlockCell cell)> cellsInRow(int row) => [
+    for (var c = 0; c < columnCount; c++)
+      if (ownerOf(row, c) case (final r0, final c0) when c0 == c)
+        (c, rows[r0][c0]),
+  ];
+
+  /// The smallest rectangle of places that holds rows [firstRow]..[lastRow]
+  /// and columns [firstColumn]..[lastColumn] and doesn't cut through a
+  /// merged cell.
+  (int firstRow, int lastRow, int firstColumn, int lastColumn) enclose(
+    int firstRow,
+    int lastRow,
+    int firstColumn,
+    int lastColumn,
+  ) {
+    var (r0, r1, c0, c1) = (firstRow, lastRow, firstColumn, lastColumn);
+    var changed = true;
+    while (changed) {
+      changed = false;
+      for (var r = r0; r <= r1; r++) {
+        for (var c = c0; c <= c1; c++) {
+          final (or, oc) = ownerOf(r, c);
+          final cell = rows[or][oc];
+          final er = or + cell.rowSpan - 1;
+          final ec = oc + cell.columnSpan - 1;
+          if (or < r0 || oc < c0 || er > r1 || ec > c1) {
+            r0 = math.min(r0, or);
+            c0 = math.min(c0, oc);
+            r1 = math.max(r1, er);
+            c1 = math.max(c1, ec);
+            changed = true;
+          }
+        }
+      }
+    }
+    return (r0, r1, c0, c1);
+  }
+
+  /// The table made of the rows and columns at [keptRows] and
+  /// [keptColumns] (in order, each at most once). A merged cell keeps the
+  /// part of its span that is kept and moves to the first kept place it
+  /// covered; one with nothing kept is dropped. Column widths follow
+  /// their columns.
+  TableBlock pick(List<int> keptRows, List<int> keptColumns) {
+    final grid = [
+      for (final r in keptRows)
+        [
+          for (final c in keptColumns)
+            rows[r][c].isMerged
+                ? rows[r][c].copyWith(rowSpan: 1, columnSpan: 1)
+                : rows[r][c],
+        ],
+    ];
+    for (var r = 0; r < rowCount; r++) {
+      for (var c = 0; c < columnCount; c++) {
+        final cell = rows[r][c];
+        if (!cell.isMerged || isCovered(r, c)) continue;
+        final newRows = [
+          for (var i = 0; i < keptRows.length; i++)
+            if (keptRows[i] >= r && keptRows[i] < r + cell.rowSpan) i,
+        ];
+        final newColumns = [
+          for (var j = 0; j < keptColumns.length; j++)
+            if (keptColumns[j] >= c && keptColumns[j] < c + cell.columnSpan) j,
+        ];
+        if (newRows.isEmpty || newColumns.isEmpty) continue;
+        grid[newRows.first][newColumns.first] = cell.copyWith(
+          rowSpan: newRows.length,
+          columnSpan: newColumns.length,
+        );
+      }
+    }
+    final widths = columnWidths;
+    return TableBlock(
+      id: id,
+      headerRow: headerRow,
+      rows: grid,
+      columnWidths: widths == null
+          ? null
+          : [for (final c in keptColumns) widths[c]],
+    );
+  }
+
+  /// A copy with [newRow] inserted before row [at] (or at the end). Merged
+  /// cells that reach across that line grow by a row and hide the new
+  /// cells under them.
+  TableBlock withRowAt(int at, List<TableBlockCell> newRow) {
+    RangeError.checkValueInInterval(at, 0, rowCount, 'at');
+    if (newRow.length != columnCount) {
+      throw ArgumentError('A new row needs $columnCount cells.');
+    }
+    final grid = [
+      for (final row in rows) [...row],
+    ]..insert(at, newRow);
+    for (var r = 0; r < at; r++) {
+      for (var c = 0; c < columnCount; c++) {
+        final cell = rows[r][c];
+        if (!isCovered(r, c) && r + cell.rowSpan > at) {
+          grid[r][c] = cell.copyWith(rowSpan: cell.rowSpan + 1);
+        }
+      }
+    }
+    return copyWith(rows: grid);
+  }
+
+  /// A copy with [newColumn] (one cell per row) inserted before column [at]
+  /// (or at the end), [width] wide when the table has column widths.
+  /// Merged cells that reach across that line grow by a column.
+  TableBlock withColumnAt(
+    int at,
+    List<TableBlockCell> newColumn, {
+    List<double>? columnWidths,
+  }) {
+    RangeError.checkValueInInterval(at, 0, columnCount, 'at');
+    if (newColumn.length != rowCount) {
+      throw ArgumentError('A new column needs $rowCount cells.');
+    }
+    final grid = [
+      for (var r = 0; r < rowCount; r++)
+        [...rows[r].take(at), newColumn[r], ...rows[r].skip(at)],
+    ];
+    for (var r = 0; r < rowCount; r++) {
+      for (var c = 0; c < at; c++) {
+        final cell = rows[r][c];
+        if (!isCovered(r, c) && c + cell.columnSpan > at) {
+          grid[r][c] = cell.copyWith(columnSpan: cell.columnSpan + 1);
+        }
+      }
+    }
+    return copyWith(rows: grid, columnWidths: columnWidths);
+  }
 
   @override
   int get length => 1;
@@ -425,7 +665,7 @@ final class TableBlock extends Block {
     id,
     headerRow,
     Object.hashAll(columnWidths ?? const []),
-    Object.hashAll(cells),
+    Object.hashAll(allCells),
   );
 
   @override

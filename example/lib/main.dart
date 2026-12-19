@@ -63,6 +63,8 @@ above it to align, edit or delete it. Insert one with the image button.</p>
     <tr><td>Link</td><td><code>Cmd/Ctrl+K</code></td><td><a href="https://flutter.dev">flutter.dev</a></td></tr>
     <tr><td>New paragraph</td><td>Enter</td><td>Stays inside the cell<br>like this</td></tr>
     <tr><td>Picture</td><td>Image button</td><td><p>Pictures fit in cells:</p><img src="$sampleImageSrc" alt="Hills" width="160"></td></tr>
+    <tr><td rowspan="2">Merged cells</td><td colspan="2">Select cells, then choose Merge cells in the table menu</td></tr>
+    <tr><td>Split cell</td><td>Gives the cells back</td></tr>
   </tbody>
 </table>
 <h3>Safety</h3>

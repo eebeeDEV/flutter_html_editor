@@ -829,7 +829,10 @@ class _EditorViewState extends State<EditorView>
         neighbour = siblings[k];
       } else if (cell != null) {
         final table = document.blocks[cell.tableIndex] as TableBlock;
-        final row = cell.row + (up ? -1 : 1);
+        // Below a merged cell is the row after its last one.
+        final row = up
+            ? cell.row - 1
+            : cell.row + table.cellAt(cell.row, cell.column).rowSpan;
         final index = cell.tableIndex + (up ? -1 : 1);
         if (row >= 0 && row < table.rowCount) {
           target = _positionInRow(table, row, goalX, up: up);
@@ -885,7 +888,7 @@ class _EditorViewState extends State<EditorView>
   }) {
     TableBlockCell? best;
     var bestDistance = double.infinity;
-    for (final cell in table.rows[row]) {
+    for (final (_, cell) in table.cellsInRow(row)) {
       final box = _cellBox(cell.id);
       if (box == null) continue;
       final x = box.globalToLocal(Offset(goalX, 0)).dx;

@@ -224,10 +224,15 @@ String escapeHtmlAttribute(String text) =>
 /// paragraph is written as just its text; other cells hold block HTML
 /// (`<p>`, `<img>`, lists, ...).
 void _writeTable(StringBuffer out, TableBlock table) {
-  void row(List<TableBlockCell> cells, String tag) {
+  void row(int r, String tag) {
     out.write('<tr>');
-    for (final cell in cells) {
-      out.write('<$tag>${_cellHtml(cell)}</$tag>');
+    for (final (c, cell) in table.cellsInRow(r)) {
+      // A cell merged across rows is written in its first row only.
+      if (table.ownerOf(r, c).$1 != r) continue;
+      final spans =
+          '${cell.rowSpan > 1 ? ' rowspan="${cell.rowSpan}"' : ''}'
+          '${cell.columnSpan > 1 ? ' colspan="${cell.columnSpan}"' : ''}';
+      out.write('<$tag$spans>${_cellHtml(cell)}</$tag>');
     }
     out.write('</tr>\n');
   }
@@ -245,17 +250,22 @@ void _writeTable(StringBuffer out, TableBlock table) {
     }
     out.write('</colgroup>\n');
   }
-  var body = table.rows;
+  var bodyStart = 0;
   if (table.headerRow) {
-    out.write('<thead>\n');
-    row(table.rows.first, 'th');
-    out.write('</thead>\n');
-    body = body.sublist(1);
+    // A row span can't reach from <thead> into <tbody>: then the header
+    // row is just a row of <th> in the body.
+    final headSpans = table.cellsInRow(0).any((entry) => entry.$2.rowSpan > 1);
+    if (!headSpans) {
+      out.write('<thead>\n');
+      row(0, 'th');
+      out.write('</thead>\n');
+      bodyStart = 1;
+    }
   }
-  if (body.isNotEmpty) {
+  if (bodyStart < table.rowCount) {
     out.write('<tbody>\n');
-    for (final cells in body) {
-      row(cells, 'td');
+    for (var r = bodyStart; r < table.rowCount; r++) {
+      row(r, table.headerRow && r == 0 ? 'th' : 'td');
     }
     out.write('</tbody>\n');
   }

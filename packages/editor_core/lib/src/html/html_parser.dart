@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../block.dart';
 import '../document.dart';
 import '../inline_text.dart';
@@ -321,11 +323,12 @@ class _InlineFrame {
 
 /// A table being read.
 class _TableBuild {
-  final List<List<TableBlockCell>> rows = [];
+  /// Each row's cells as written, with their `rowspan` and `colspan`.
+  final List<List<(TableBlockCell, int rowSpan, int columnSpan)>> rows = [];
 
   /// Per row: whether it is a header row (in `thead`, or all `th`).
   final List<bool> headerRows = [];
-  List<TableBlockCell>? row;
+  List<(TableBlockCell, int, int)>? row;
   bool rowAllHeaders = true;
   bool inHead = false;
 
@@ -333,6 +336,7 @@ class _TableBuild {
   List<Block>? cellBlocks;
   bool cellIsHeader = false;
   int cellColspan = 1;
+  int cellRowspan = 1;
 
   /// How many containers (lists, quotes, ...) were open when the cell
   /// started: those outside the table don't format the cell's text.
@@ -903,6 +907,11 @@ class _DocumentBuilder {
         table.cellIsHeader = name == 'th';
         final span = int.tryParse(tag.attributes['colspan']?.trim() ?? '');
         table.cellColspan = (span ?? 1).clamp(1, _maxTableColumns);
+        // rowspan="0" means to the end of the table.
+        final rowSpan = int.tryParse(tag.attributes['rowspan']?.trim() ?? '');
+        table.cellRowspan = rowSpan == 0
+            ? _maxTableRows
+            : (rowSpan ?? 1).clamp(1, _maxTableRows);
         if (table.rows.isEmpty) {
           // A cell spanning columns says nothing about each one's width.
           if (table.cellColspan > 1) table.firstRowWidths.last = null;
@@ -945,14 +954,13 @@ class _DocumentBuilder {
     final blocks = table.cellBlocks!;
     table.cellBlocks = null;
     final row = table.row ??= [];
-    row.add(
+    row.add((
       blocks.isEmpty
           ? _emptyCell()
           : TableBlockCell(id: _newId(), blocks: blocks),
-    );
-    for (var i = 1; i < table.cellColspan; i++) {
-      row.add(_emptyCell());
-    }
+      table.cellRowspan,
+      table.cellColspan,
+    ));
     if (!table.cellIsHeader) table.rowAllHeaders = false;
   }
 
@@ -974,11 +982,48 @@ class _DocumentBuilder {
     _breakBlock();
     final rows = table.rows.take(_maxTableRows).toList();
     if (rows.isEmpty) return;
+    // Place the cells the way browsers do: each in the next place in its
+    // row not taken by a cell spanning down from above. Spans are cut
+    // short at the table's edge and where they would overlap.
+    final grid = [for (var r = 0; r < rows.length; r++) <TableBlockCell?>[]];
+    bool taken(int r, int c) => c < grid[r].length && grid[r][c] != null;
+    void put(int r, int c, TableBlockCell cell) {
+      while (grid[r].length <= c) {
+        grid[r].add(null);
+      }
+      grid[r][c] = cell;
+    }
+
+    for (var r = 0; r < rows.length; r++) {
+      var c = 0;
+      for (final (cell, rowSpan, columnSpan) in rows[r]) {
+        while (taken(r, c)) {
+          c++;
+        }
+        if (c >= _maxTableColumns) break;
+        var columns = math.min(columnSpan, _maxTableColumns - c);
+        for (var k = 1; k < columns; k++) {
+          if (taken(r, c + k)) columns = k;
+        }
+        var spanRows = math.min(rowSpan, rows.length - r);
+        for (var k = 1; k < spanRows; k++) {
+          if (Iterable<int>.generate(columns).any((j) => taken(r + k, c + j))) {
+            spanRows = k;
+          }
+        }
+        for (var rr = r; rr < r + spanRows; rr++) {
+          for (var cc = c; cc < c + columns; cc++) {
+            put(rr, cc, _emptyCell()); // Hidden under the merged cell.
+          }
+        }
+        put(r, c, cell.copyWith(rowSpan: spanRows, columnSpan: columns));
+        c += columns;
+      }
+    }
     var columns = 1;
-    for (final row in rows) {
+    for (final row in grid) {
       if (row.length > columns) columns = row.length;
     }
-    if (columns > _maxTableColumns) columns = _maxTableColumns;
     final id = _newId();
     _blocks.add(
       TableBlock(
@@ -986,10 +1031,10 @@ class _DocumentBuilder {
         headerRow: table.headerRows.first,
         columnWidths: table.columnWidths(columns),
         rows: [
-          for (final row in rows)
+          for (final row in grid)
             [
               for (var c = 0; c < columns; c++)
-                c < row.length ? row[c] : _emptyCell(),
+                (c < row.length ? row[c] : null) ?? _emptyCell(),
             ],
         ],
       ),

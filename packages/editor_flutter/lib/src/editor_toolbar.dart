@@ -935,7 +935,9 @@ class _TableMenuState extends State<_TableMenu> {
       String label,
       void Function() action, {
       bool enabled = true,
+      Key? key,
     }) => MenuItemButton(
+      key: key,
       leadingIcon: Icon(icon, size: 20),
       onPressed: enabled ? () => _run(action) : null,
       child: Text(label),
@@ -999,6 +1001,21 @@ class _TableMenuState extends State<_TableMenu> {
                 'Delete column',
                 editor.deleteTableColumns,
                 enabled: inCell,
+              ),
+              const Divider(height: 8),
+              item(
+                Icons.call_merge,
+                'Merge cells',
+                editor.mergeCells,
+                enabled: editor.canMergeCells,
+                key: const ValueKey('table-merge'),
+              ),
+              item(
+                Icons.call_split,
+                'Split cell',
+                editor.splitCells,
+                enabled: editor.canSplitCells,
+                key: const ValueKey('table-split'),
               ),
               const Divider(height: 8),
               CheckboxMenuButton(

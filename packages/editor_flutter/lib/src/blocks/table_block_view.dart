@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:editor_core/editor_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
@@ -187,23 +188,22 @@ class _TableBlockViewState extends State<TableBlockView> {
     final selectionColor = widget.selectionColor;
     final tint = selectionColor.withValues(alpha: selectionColor.a * 0.6);
     final widths = _widths(maxWidth);
-    final grid = Table(
-      border: TableBorder.all(color: styles.tableBorderColor),
-      columnWidths: {
-        for (var c = 0; c < widths.length; c++) c: FixedColumnWidth(widths[c]),
-      },
-      // Every cell as tall as its row, so a tint fills the whole cell and a
-      // click anywhere in it lands in its text.
-      defaultVerticalAlignment: TableCellVerticalAlignment.intrinsicHeight,
+    final grid = _CellGrid(
+      columnWidths: widths,
+      rowCount: table.rowCount,
+      borderColor: styles.tableBorderColor,
+      headerColor: table.headerRow ? styles.tableHeaderBackground : null,
       children: [
+        // Only the cells that show: merged cells cover the others.
         for (var r = 0; r < table.rowCount; r++)
-          TableRow(
-            decoration: table.headerRow && r == 0
-                ? BoxDecoration(color: styles.tableHeaderBackground)
-                : null,
-            children: [
-              for (var c = 0; c < table.columnCount; c++)
-                ColoredBox(
+          for (var c = 0; c < table.columnCount; c++)
+            if (!table.isCovered(r, c))
+              _GridCell(
+                row: r,
+                column: c,
+                rowSpan: table.cellAt(r, c).rowSpan,
+                columnSpan: table.cellAt(r, c).columnSpan,
+                child: ColoredBox(
                   key: widget.cellKey?.call(table.cellAt(r, c)),
                   color: selected != null && selected.contains(r, c)
                       ? tint
@@ -213,8 +213,7 @@ class _TableBlockViewState extends State<TableBlockView> {
                     child: widget.cellBuilder(table.cellAt(r, c), r, c),
                   ),
                 ),
-            ],
-          ),
+              ),
       ],
     );
     final caret = widget.caretOffset;
@@ -293,6 +292,286 @@ class _TableBlockViewState extends State<TableBlockView> {
         ),
       ),
     );
+  }
+}
+
+/// Where a cell goes in a [_CellGrid].
+class _GridCell extends ParentDataWidget<_GridParentData> {
+  const _GridCell({
+    required this.row,
+    required this.column,
+    required this.rowSpan,
+    required this.columnSpan,
+    required super.child,
+  });
+
+  final int row;
+  final int column;
+  final int rowSpan;
+  final int columnSpan;
+
+  @override
+  void applyParentData(RenderObject renderObject) {
+    final data = renderObject.parentData! as _GridParentData;
+    if (data.row != row ||
+        data.column != column ||
+        data.rowSpan != rowSpan ||
+        data.columnSpan != columnSpan) {
+      data
+        ..row = row
+        ..column = column
+        ..rowSpan = rowSpan
+        ..columnSpan = columnSpan;
+      renderObject.parent?.markNeedsLayout();
+    }
+  }
+
+  @override
+  Type get debugTypicalAncestorWidgetClass => _CellGrid;
+}
+
+class _GridParentData extends ContainerBoxParentData<RenderBox> {
+  int row = 0;
+  int column = 0;
+  int rowSpan = 1;
+  int columnSpan = 1;
+}
+
+/// A grid of cells with borders, where a cell can span several rows and
+/// columns (Flutter's `Table` can't). Columns have fixed widths; each row
+/// is as tall as its tallest cell, and a cell spanning rows that needs
+/// more room makes its last row taller. Every cell is stretched to fill
+/// its area, so a tint fills it and a click anywhere in it reaches it.
+class _CellGrid extends MultiChildRenderObjectWidget {
+  const _CellGrid({
+    required this.columnWidths,
+    required this.rowCount,
+    required this.borderColor,
+    this.headerColor,
+    required super.children,
+  });
+
+  final List<double> columnWidths;
+  final int rowCount;
+  final Color borderColor;
+
+  /// The first row's background, or null for none.
+  final Color? headerColor;
+
+  @override
+  _RenderCellGrid createRenderObject(BuildContext context) => _RenderCellGrid(
+    columnWidths: columnWidths,
+    rowCount: rowCount,
+    borderColor: borderColor,
+    headerColor: headerColor,
+  );
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderCellGrid renderObject) {
+    renderObject
+      ..columnWidths = columnWidths
+      ..rowCount = rowCount
+      ..borderColor = borderColor
+      ..headerColor = headerColor;
+  }
+}
+
+class _RenderCellGrid extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _GridParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _GridParentData> {
+  _RenderCellGrid({
+    required this._columnWidths,
+    required this._rowCount,
+    required this._borderColor,
+    this._headerColor,
+  });
+
+  List<double> _columnWidths;
+  set columnWidths(List<double> value) {
+    if (listEquals(value, _columnWidths)) return;
+    _columnWidths = value;
+    markNeedsLayout();
+  }
+
+  int _rowCount;
+  set rowCount(int value) {
+    if (value == _rowCount) return;
+    _rowCount = value;
+    markNeedsLayout();
+  }
+
+  Color _borderColor;
+  set borderColor(Color value) {
+    if (value == _borderColor) return;
+    _borderColor = value;
+    markNeedsPaint();
+  }
+
+  Color? _headerColor;
+  set headerColor(Color? value) {
+    if (value == _headerColor) return;
+    _headerColor = value;
+    markNeedsPaint();
+  }
+
+  /// Where each column starts, and the right edge last.
+  List<double> _columnEdges = const [0];
+  List<double> _rowEdges = const [0];
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _GridParentData) {
+      child.parentData = _GridParentData();
+    }
+  }
+
+  double get _width => _columnWidths.fold(0, (a, b) => a + b);
+
+  double _spanWidth(_GridParentData data) {
+    var width = 0.0;
+    final end = math.min(data.column + data.columnSpan, _columnWidths.length);
+    for (var c = data.column; c < end; c++) {
+      width += _columnWidths[c];
+    }
+    return width;
+  }
+
+  /// Each row's height, given how tall each cell wants to be at its width.
+  List<double> _rowHeights(double Function(RenderBox child, double width) h) {
+    final heights = List<double>.filled(_rowCount, 0);
+    final spanning = <(_GridParentData, double)>[];
+    var child = firstChild;
+    while (child != null) {
+      final data = child.parentData! as _GridParentData;
+      final height = h(child, _spanWidth(data));
+      if (data.row < _rowCount) {
+        if (data.rowSpan == 1) {
+          heights[data.row] = math.max(heights[data.row], height);
+        } else {
+          spanning.add((data, height));
+        }
+      }
+      child = data.nextSibling;
+    }
+    // Cells over fewer rows first; what doesn't fit goes to the last row.
+    spanning.sort((a, b) => a.$1.rowSpan.compareTo(b.$1.rowSpan));
+    for (final (data, height) in spanning) {
+      final last = math.min(data.row + data.rowSpan, _rowCount) - 1;
+      var have = 0.0;
+      for (var r = data.row; r <= last; r++) {
+        have += heights[r];
+      }
+      if (height > have) heights[last] += height - have;
+    }
+    return heights;
+  }
+
+  static List<double> _edges(List<double> sizes) {
+    var x = 0.0;
+    return [0, for (final size in sizes) x += size];
+  }
+
+  @override
+  void performLayout() {
+    final heights = _rowHeights((child, width) {
+      child.layout(
+        BoxConstraints(minWidth: width, maxWidth: width),
+        parentUsesSize: true,
+      );
+      return child.size.height;
+    });
+    _columnEdges = _edges(_columnWidths);
+    _rowEdges = _edges(heights);
+    var child = firstChild;
+    while (child != null) {
+      final data = child.parentData! as _GridParentData;
+      final rect = _cellRect(data);
+      // Stretched to the whole area (laid out again only if it grew).
+      if (rect.height != child.size.height) {
+        child.layout(BoxConstraints.tight(rect.size), parentUsesSize: true);
+      }
+      data.offset = rect.topLeft;
+      child = data.nextSibling;
+    }
+    size = constraints.constrain(Size(_width, _rowEdges.last));
+  }
+
+  Rect _cellRect(_GridParentData data) {
+    final lastRow = math.min(data.row + data.rowSpan, _rowCount);
+    final lastColumn = math.min(
+      data.column + data.columnSpan,
+      _columnWidths.length,
+    );
+    return Rect.fromLTRB(
+      _columnEdges[data.column],
+      _rowEdges[data.row],
+      _columnEdges[lastColumn],
+      _rowEdges[lastRow],
+    );
+  }
+
+  double _height(double Function(RenderBox child, double width) h) =>
+      _rowHeights(h).fold(0, (a, b) => a + b);
+
+  @override
+  double computeMinIntrinsicWidth(double height) => _width;
+
+  @override
+  double computeMaxIntrinsicWidth(double height) => _width;
+
+  @override
+  double computeMinIntrinsicHeight(double width) =>
+      _height((child, w) => child.getMinIntrinsicHeight(w));
+
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      _height((child, w) => child.getMaxIntrinsicHeight(w));
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.constrain(
+    Size(_width, _height((child, w) => child.getMaxIntrinsicHeight(w))),
+  );
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final canvas = context.canvas;
+    final header = _headerColor;
+    if (header != null && _rowCount > 0) {
+      canvas.drawRect(
+        Rect.fromLTRB(0, 0, _width, _rowEdges[1]).shift(offset),
+        Paint()..color = header,
+      );
+    }
+    defaultPaint(context, offset);
+    // One line on each border: every cell draws its right and bottom
+    // edges, the table its top and left ones.
+    final line = Paint()
+      ..color = _borderColor
+      ..strokeWidth = 1;
+    void draw(Offset a, Offset b) =>
+        context.canvas.drawLine(a + offset, b + offset, line);
+    const half = 0.5;
+    draw(const Offset(0, half), Offset(size.width, half));
+    draw(const Offset(half, 0), Offset(half, size.height));
+    var child = firstChild;
+    while (child != null) {
+      final data = child.parentData! as _GridParentData;
+      final rect = _cellRect(data);
+      draw(
+        Offset(rect.right - half, rect.top),
+        Offset(rect.right - half, rect.bottom),
+      );
+      draw(
+        Offset(rect.left, rect.bottom - half),
+        Offset(rect.right, rect.bottom - half),
+      );
+      child = data.nextSibling;
+    }
   }
 }
 

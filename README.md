@@ -89,6 +89,15 @@ to it.
    `background` shorthand, `rgb()`/named colours and class rules. Black
    text and white backgrounds in pasted HTML count as no colour (Google
    Docs sets them on everything).
+9. ✅ Merged table cells: `TableBlockCell.rowSpan` and `columnSpan`. The
+   cells a merged cell covers stay in the grid (rows stay rectangular)
+   but are hidden: they hold no positions, and `TableBlock.cells` skips
+   them. Merge cells and Split cell in the table menu (`Editor.mergeCells`,
+   `splitCells`); merging joins the cells' contents. Selections, Tab,
+   arrow keys and inserting or deleting rows and columns work around
+   merged cells, and copying cells keeps them. HTML `rowspan` and
+   `colspan` in and out, placed the way browsers do. The table is drawn
+   by its own grid render object, since Flutter's `Table` has no spans.
 
 ## Known gaps
 
@@ -115,7 +124,7 @@ to it.
 - Up/down and hit-testing only see paragraphs currently laid out by the list.
 - Code blocks are always left-aligned. Colours are plain RGB: no
   transparency, and the default text colour follows the editor's style.
-- Tables: no merged cells or cell styling; no tables inside tables;
+- Tables: no cell colours or other cell styling; no tables inside tables;
   tables are written as plain HTML without borders. Column widths are
   pixels: percentage widths in loaded HTML only count when the table has
   a pixel width. Lists inside quotes are
