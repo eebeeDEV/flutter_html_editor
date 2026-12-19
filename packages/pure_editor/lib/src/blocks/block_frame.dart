@@ -150,8 +150,8 @@ class _CheckBox extends StatelessWidget {
           size: Size.square(side),
           painter: _CheckBoxPainter(
             checked: checked,
-            border: styles.checkboxColor,
-            fill: styles.checkedColor,
+            border: styles.checkboxColorOn(textStyle),
+            fill: styles.checkedColorOn(textStyle),
           ),
         ),
       ),

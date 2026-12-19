@@ -9,7 +9,6 @@ topics:
   - markdown
   - parser
   - text-editor
-publish_to: none
 
 environment:
   sdk: ^3.12.0

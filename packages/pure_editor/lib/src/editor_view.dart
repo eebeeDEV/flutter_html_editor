@@ -3367,9 +3367,8 @@ class _PureEditorState extends State<PureEditor>
         final sameAsPrevious =
             previous is ParagraphBlock && previous.type == type;
         var textStyle = widget.styles.blockStyle(type, look.style);
-        final checkedStyle = widget.styles.checkedItemStyle;
-        if (format.checked && checkedStyle != null) {
-          textStyle = textStyle.merge(checkedStyle);
+        if (format.checked) {
+          textStyle = widget.styles.checkedStyleOn(textStyle);
         }
         final gap = next == null
             ? 0.0

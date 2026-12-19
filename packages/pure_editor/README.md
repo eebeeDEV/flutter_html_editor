@@ -4,6 +4,8 @@ A rich-text editor for Flutter that reads and writes HTML and Markdown,
 written in pure Dart: no web view, no other editor package. It runs on
 Android, iOS, the web, macOS, Windows and Linux.
 
+![The toolbar above a document with headings, formatting, lists, checklists, a quote, code, a table, right-to-left text and a picture](https://raw.githubusercontent.com/eebeeDEV/flutter_html_editor/main/packages/pure_editor/screenshots/editor.png)
+
 Each example below shows one feature. In them, `controller` is your
 `PureEditorController` and `context` is a `BuildContext`.
 
@@ -398,6 +400,42 @@ Widget editorWithToolbarBelow() => Column(
 ```
 
 ## Look
+
+### Light and dark themes
+
+The editor follows the app's theme: the text, caret and selection take
+its colours, and so do the toolbar, menus, find bar and dialogs. Links,
+quotes, captions and checkboxes follow the text colour, and highlighted
+text stays readable, so dark mode needs nothing extra.
+
+```dart
+final app = MaterialApp(
+  theme: ThemeData(colorSchemeSeed: Colors.indigo),
+  darkTheme: ThemeData(
+    colorSchemeSeed: Colors.indigo,
+    brightness: Brightness.dark,
+  ),
+  home: const NoteEditor(),
+);
+```
+
+### Your brand's colours
+
+Take them from the theme, so they change with it.
+
+```dart
+Widget brandedEditor(BuildContext context) {
+  final colors = Theme.of(context).colorScheme;
+  return PureEditor(
+    controller: controller,
+    styles: PureEditorStyles(
+      linkColor: colors.primary,
+      checkedColor: colors.primary,
+      quoteBorderColor: colors.primary,
+    ),
+  );
+}
+```
 
 ### Text, spacing and colours
 
