@@ -107,8 +107,20 @@ class _EditorPageState extends State<EditorPage> {
   bool get _showHtml =>
       _showHtmlChoice ?? MediaQuery.sizeOf(context).width >= _wideLayout;
 
-  /// Narrower screens (phones) put the HTML panel under the editor.
+  /// Narrower screens (phones) put the code panel under the editor.
   static const double _wideLayout = 800;
+
+  /// The code panel (and Load) show Markdown rather than HTML.
+  bool _markdown = false;
+
+  /// Markdown with what it can't say written as HTML inside it.
+  bool _keepHtml = false;
+
+  String get _format => _markdown ? 'Markdown' : 'HTML';
+
+  String _code() => _markdown
+      ? _controller.toMarkdown(keepHtml: _keepHtml)
+      : _controller.toHtml();
 
   @override
   void dispose() {
@@ -117,12 +129,12 @@ class _EditorPageState extends State<EditorPage> {
     super.dispose();
   }
 
-  Future<void> _loadHtml() async {
-    final text = TextEditingController(text: _controller.toHtml());
-    final html = await showDialog<String>(
+  Future<void> _load() async {
+    final text = TextEditingController(text: _code());
+    final code = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Load HTML'),
+        title: Text('Load $_format'),
         content: SizedBox(
           width: 600,
           child: TextField(
@@ -144,15 +156,17 @@ class _EditorPageState extends State<EditorPage> {
       ),
     );
     text.dispose();
-    if (html == null) return;
+    if (code == null) return;
     // Replace everything, as one undoable step.
     final editor = _controller.editor;
     editor.selectAll();
-    editor.insertContent(parseHtml(html).blocks);
+    editor.insertContent(
+      (_markdown ? parseMarkdown(code) : parseHtml(code)).blocks,
+    );
     _focusNode.requestFocus();
   }
 
-  /// For the HTML panel only: embedded pictures are kilobytes of base64,
+  /// For the code panel only: embedded pictures are kilobytes of base64,
   /// so show just their start.
   static String _shortenEmbedded(String html) => html.replaceAllMapped(
     RegExp(r'(data:image/[a-z]+;base64,[A-Za-z0-9+/]{24})[A-Za-z0-9+/=]+'),
@@ -242,9 +256,9 @@ class _EditorPageState extends State<EditorPage> {
       title: const Text('Editor demo'),
       actions: [
         TextButton.icon(
-          onPressed: _loadHtml,
+          onPressed: _load,
           icon: const Icon(Icons.upload),
-          label: const Text('Load HTML'),
+          label: Text('Load $_format'),
         ),
         IconButton(
           key: const ValueKey('read-only-toggle'),
@@ -257,7 +271,7 @@ class _EditorPageState extends State<EditorPage> {
               setState(() => _controller.readOnly = !_controller.readOnly),
         ),
         IconButton(
-          tooltip: _showHtml ? 'Hide HTML' : 'Show HTML',
+          tooltip: _showHtml ? 'Hide code' : 'Show HTML or Markdown',
           icon: Icon(_showHtml ? Icons.code_off : Icons.html),
           onPressed: () => setState(() => _showHtmlChoice = !_showHtml),
         ),
@@ -293,17 +307,70 @@ class _EditorPageState extends State<EditorPage> {
                 ).colorScheme.surfaceContainerLowest,
               );
               if (!_showHtml) return editor;
-              final html = ListenableBuilder(
-                listenable: _controller,
-                builder: (context, _) => ColoredBox(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(12),
-                    child: SelectableText(
-                      _shortenEmbedded(_controller.toHtml()),
-                      style: const TextStyle(fontFamily: 'Menlo', fontSize: 12),
+              final html = ColoredBox(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                      child: Wrap(
+                        spacing: 12,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          SegmentedButton<bool>(
+                            segments: const [
+                              ButtonSegment(value: false, label: Text('HTML')),
+                              ButtonSegment(
+                                value: true,
+                                label: Text('Markdown'),
+                              ),
+                            ],
+                            selected: {_markdown},
+                            showSelectedIcon: false,
+                            style: const ButtonStyle(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onSelectionChanged: (value) =>
+                                setState(() => _markdown = value.single),
+                          ),
+                          if (_markdown)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Checkbox(
+                                  value: _keepHtml,
+                                  onChanged: (value) =>
+                                      setState(() => _keepHtml = value!),
+                                ),
+                                const Tooltip(
+                                  message:
+                                      'Write what Markdown has no syntax '
+                                      'for (colours, alignment, picture '
+                                      'sizes, ...) as HTML inside it',
+                                  child: Text('Keep HTML'),
+                                ),
+                              ],
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
+                    Expanded(
+                      child: ListenableBuilder(
+                        listenable: _controller,
+                        builder: (context, _) => SingleChildScrollView(
+                          padding: const EdgeInsets.all(12),
+                          child: SelectableText(
+                            _shortenEmbedded(_code()),
+                            style: const TextStyle(
+                              fontFamily: 'Menlo',
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               );
               return wide

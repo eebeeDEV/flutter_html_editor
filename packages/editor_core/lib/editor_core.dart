@@ -13,6 +13,8 @@ export 'src/html/html_parser.dart';
 export 'src/html/html_serializer.dart';
 export 'src/html/sanitize.dart';
 export 'src/inline_text.dart';
+export 'src/markdown/markdown_parser.dart';
+export 'src/markdown/markdown_serializer.dart';
 export 'src/operation.dart';
 export 'src/position.dart';
 export 'src/grapheme.dart';
