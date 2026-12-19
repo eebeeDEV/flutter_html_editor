@@ -107,17 +107,8 @@ class _TableBlockViewState extends State<TableBlockView> {
     return [for (final w in widths) w * maxWidth / total];
   }
 
-  void _startDrag(
-    int border,
-    PointerDownEvent event,
-    List<double> widths,
-    double maxWidth,
-  ) {
-    if (event.buttons & kPrimaryButton == 0 &&
-        event.kind == PointerDeviceKind.mouse) {
-      return;
-    }
-    _dragStartX = event.position.dx;
+  void _startDrag(int border, double x, List<double> widths, double maxWidth) {
+    _dragStartX = x;
     _dragStartWidths = List.of(widths);
     _maxWidth = maxWidth;
     setState(() {
@@ -127,12 +118,12 @@ class _TableBlockViewState extends State<TableBlockView> {
     widget.onResizeStart?.call();
   }
 
-  void _drag(PointerMoveEvent event) {
+  void _drag(double x) {
     final border = _dragBorder;
     if (border == null) return;
     const min = TableBlock.minColumnWidth;
     final start = _dragStartWidths;
-    var dx = event.position.dx - _dragStartX;
+    var dx = x - _dragStartX;
     final List<double> widths;
     if (border < start.length - 1) {
       // Between two columns: one grows as much as the other shrinks.
@@ -152,7 +143,7 @@ class _TableBlockViewState extends State<TableBlockView> {
     setState(() => _dragWidths = widths);
   }
 
-  void _endDrag(PointerEvent event) {
+  void _endDrag() {
     final widths = _dragWidths;
     if (_dragBorder == null || widths == null) return;
     setState(() {
@@ -281,13 +272,25 @@ class _TableBlockViewState extends State<TableBlockView> {
         : ColoredBox(color: Color(0xFF000000 | background), child: content);
   }
 
-  static const _handleWidth = 8.0;
+  /// How wide a column border's grab area is for a mouse.
+  static const _mouseHandleWidth = 8.0;
 
+  /// ... and for a finger, on phones and tablets.
+  static double get _handleWidth => switch (defaultTargetPlatform) {
+    TargetPlatform.iOS || TargetPlatform.android => 24,
+    _ => _mouseHandleWidth,
+  };
+
+  /// The grab area on border [b]: a narrow one for the mouse (with the
+  /// resize pointer), inside a wider one for a finger. A finger resizes by
+  /// dragging sideways; a tap still places the caret and an up or down
+  /// drag still scrolls.
   Widget _border(int b, List<double> widths, double maxWidth) {
     final active =
         _dragBorder == b || (_dragBorder == null && _hoverBorder == b);
     final last = b == widths.length - 1;
-    return MouseRegion(
+    bool isTouch(PointerEvent event) => event.kind == PointerDeviceKind.touch;
+    final mouse = MouseRegion(
       cursor: SystemMouseCursors.resizeColumn,
       onEnter: (_) => setState(() => _hoverBorder = b),
       onExit: (_) {
@@ -296,10 +299,19 @@ class _TableBlockViewState extends State<TableBlockView> {
       child: Listener(
         key: ValueKey('table-border-$b'),
         behavior: HitTestBehavior.opaque,
-        onPointerDown: (event) => _startDrag(b, event, widths, maxWidth),
-        onPointerMove: _drag,
-        onPointerUp: _endDrag,
-        onPointerCancel: _endDrag,
+        onPointerDown: (event) {
+          if (isTouch(event) || event.buttons & kPrimaryButton == 0) return;
+          _startDrag(b, event.position.dx, widths, maxWidth);
+        },
+        onPointerMove: (event) {
+          if (!isTouch(event)) _drag(event.position.dx);
+        },
+        onPointerUp: (event) {
+          if (!isTouch(event)) _endDrag();
+        },
+        onPointerCancel: (event) {
+          if (!isTouch(event)) _endDrag();
+        },
         child: Align(
           alignment: last ? Alignment.centerRight : Alignment.center,
           child: SizedBox(
@@ -310,6 +322,21 @@ class _TableBlockViewState extends State<TableBlockView> {
             ),
           ),
         ),
+      ),
+    );
+    return GestureDetector(
+      key: ValueKey('table-border-touch-$b'),
+      behavior: HitTestBehavior.translucent,
+      supportedDevices: const {PointerDeviceKind.touch},
+      dragStartBehavior: DragStartBehavior.down,
+      onHorizontalDragStart: (details) =>
+          _startDrag(b, details.globalPosition.dx, widths, maxWidth),
+      onHorizontalDragUpdate: (details) => _drag(details.globalPosition.dx),
+      onHorizontalDragEnd: (_) => _endDrag(),
+      onHorizontalDragCancel: _endDrag,
+      child: Align(
+        alignment: last ? Alignment.centerRight : Alignment.center,
+        child: SizedBox(width: _mouseHandleWidth, child: mouse),
       ),
     );
   }

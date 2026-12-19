@@ -157,6 +157,7 @@ class _EditorViewState extends State<EditorView>
     _menu.remove();
     _enableBrowserMenu();
     _handlesTick.dispose();
+    _autoScrollTimer?.cancel();
     widget.controller.removeListener(_onEditorChanged);
     _focusNode.removeListener(_onFocusChanged);
     HardwareKeyboard.instance.removeHandler(_onModifiersChanged);
@@ -174,6 +175,12 @@ class _EditorViewState extends State<EditorView>
     if (!_inImeUpdate) _composing = TextRange.empty;
     if (!_inVerticalMove) _goalX = null;
     if (_editor.selection.isCollapsed) _showHandles = false;
+    // Typing (any change to the text) or a selection hides the caret
+    // handle; moving the caret alone keeps it.
+    if (!identical(document, _documentSeen) || !_editor.selection.isCollapsed) {
+      _showCaretHandle = false;
+    }
+    _documentSeen = document;
     setState(() {});
     _restartBlink();
     if (!_inImeUpdate) _syncImeValue();
@@ -1142,8 +1149,12 @@ class _EditorViewState extends State<EditorView>
         event.buttons & kSecondaryButton == 0) {
       _hideMenu();
     }
-    if (event.kind != PointerDeviceKind.touch && _showHandles) {
-      setState(() => _showHandles = false);
+    if (event.kind != PointerDeviceKind.touch &&
+        (_showHandles || _showCaretHandle)) {
+      setState(() {
+        _showHandles = false;
+        _showCaretHandle = false;
+      });
     }
     // The table's resize handle, deeper in the tree, has already taken it.
     if (_resizingTable) {
@@ -1233,6 +1244,11 @@ class _EditorViewState extends State<EditorView>
     if (event.kind == PointerDeviceKind.touch || _resizingTable) return;
     if (event.buttons & kPrimaryButton == 0 || _dragAnchor == null) return;
     _dragTo(event.position);
+    _autoScroll(event.position, _dragTo);
+  }
+
+  void _onPointerUp(PointerEvent event) {
+    if (event.kind != PointerDeviceKind.touch) _stopAutoScroll();
   }
 
   void _onTouchTap(TapUpDetails details) {
@@ -1250,6 +1266,7 @@ class _EditorViewState extends State<EditorView>
       // A tap on the caret: Paste and Select all.
       _showSelectionMenu();
     }
+    if (selection.isCollapsed) setState(() => _showCaretHandle = true);
   }
 
   // ---------------------------------------------------------------------------
@@ -1266,6 +1283,21 @@ class _EditorViewState extends State<EditorView>
 
   bool get _handlesVisible => _showHandles && !_editor.selection.isCollapsed;
 
+  /// A tap placed the caret: show a handle under it to drag it with a
+  /// finger, until the text changes or a mouse is used.
+  bool _showCaretHandle = false;
+  Document? _documentSeen;
+
+  bool get _caretHandleVisible {
+    if (!_showCaretHandle || !_editor.selection.isCollapsed) return false;
+    final id = _editor.selection.extent.blockId;
+    final document = _editor.document;
+    return document.contains(id) && document.blockById(id) is ParagraphBlock;
+  }
+
+  /// Selection handles or the caret handle are shown.
+  bool get _anyHandleVisible => _handlesVisible || _caretHandleVisible;
+
   /// The handles follow these, placed in the blocks holding the
   /// selection's start and end (see EditorBlockBox.handleLinks).
   final LayerLink _startLink = LayerLink();
@@ -1278,6 +1310,11 @@ class _EditorViewState extends State<EditorView>
   static const double _handleRadius = 9;
 
   List<LayerLink> _handleLinksFor(String blockId) {
+    if (_caretHandleVisible) {
+      return _editor.selection.extent.blockId == blockId
+          ? [_startLink]
+          : const [];
+    }
     if (!_handlesVisible) return const [];
     final (start, end) = _editor.document.ordered(_editor.selection);
     return [
@@ -1301,10 +1338,13 @@ class _EditorViewState extends State<EditorView>
   }
 
   void _onLongPressMove(LongPressMoveUpdateDetails details) {
-    if (_touching) _dragTo(details.globalPosition);
+    if (!_touching) return;
+    _dragTo(details.globalPosition);
+    _autoScroll(details.globalPosition, _dragTo);
   }
 
   void _onLongPressEnd(LongPressEndDetails details) {
+    _stopAutoScroll();
     if (!_touching) return;
     setState(() => _showHandles = true);
     _showSelectionMenu();
@@ -1331,10 +1371,18 @@ class _EditorViewState extends State<EditorView>
         Offset((top.left + bottom.right) / 2, top.top),
         Offset(
           (top.left + bottom.right) / 2,
-          bottom.bottom + (_handlesVisible ? _handleRadius * 2 : 0),
+          bottom.bottom +
+              (_caretHandleVisible
+                  ? _caretKnobGap + _handleRadius * 2
+                  : _handlesVisible
+                  ? _handleRadius * 2
+                  : 0),
         ),
       );
     });
+    // After the next frame, which may not otherwise come (a tap on the
+    // caret handle changes nothing).
+    SchedulerBinding.instance.ensureVisualUpdate();
   }
 
   /// The selection end a handle is being dragged from: the other end stays.
@@ -1349,27 +1397,174 @@ class _EditorViewState extends State<EditorView>
   }
 
   void _onHandleDragUpdate(DragUpdateDetails details) {
+    _dragHandleTo(details.globalPosition);
+    _autoScroll(details.globalPosition, _dragHandleTo);
+  }
+
+  void _dragHandleTo(Offset global) {
     final fixed = _handleFixedEnd;
     if (fixed == null) return;
     // The finger is on the knob, below the line: aim at the line itself.
-    final target = details.globalPosition.translate(
-      0,
-      -_handleRadius - _handleLineHeight / 2,
-    );
+    final target = global.translate(0, -_handleRadius - _handleLineHeight / 2);
     final position = _positionAtGlobal(target);
     if (position == null || position == fixed) return;
     _editor.setSelection(DocSelection(base: fixed, extent: position));
   }
 
   void _onHandleDragEnd() {
+    _stopAutoScroll();
     _handleFixedEnd = null;
     _showSelectionMenu();
+  }
+
+  // The caret handle: a knob under the caret.
+
+  /// Gap between the caret's bottom and the knob.
+  static const double _caretKnobGap = 4;
+
+  void _onCaretHandleDragStart() {
+    final caret = _globalCaretRect(_editor.selection.extent);
+    _handleLineHeight = caret?.height ?? 0;
+    _hideMenu();
+  }
+
+  void _onCaretHandleDragUpdate(DragUpdateDetails details) {
+    _dragCaretTo(details.globalPosition);
+    _autoScroll(details.globalPosition, _dragCaretTo);
+  }
+
+  void _dragCaretTo(Offset global) {
+    // The finger is on the knob, below the line: aim at the line itself.
+    final target = global.translate(
+      0,
+      -_caretKnobGap - _handleRadius - _handleLineHeight / 2,
+    );
+    final position = _positionAtGlobal(target);
+    if (position == null || position == _editor.selection.extent) return;
+    _editor.setSelection(DocSelection.collapsed(position));
+  }
+
+  void _onCaretHandleDragEnd() => _stopAutoScroll();
+
+  Widget _caretHandle(DocPosition position) {
+    final caret = _renderFor(position.blockId)?.caretRect(position.offset);
+    if (caret == null) return const SizedBox.shrink();
+    const touchSize = 44.0;
+    final color =
+        widget.caretColor ??
+        DefaultSelectionStyle.of(context).cursorColor ??
+        const Color(0xFF1A73E8);
+    return Positioned(
+      left: 0,
+      top: 0,
+      child: CompositedTransformFollower(
+        link: _startLink,
+        showWhenUnlinked: false,
+        offset: Offset(caret.center.dx - touchSize / 2, caret.bottom),
+        child: GestureDetector(
+          key: const ValueKey('caret-handle'),
+          behavior: HitTestBehavior.opaque,
+          dragStartBehavior: DragStartBehavior.down,
+          onTap: _showSelectionMenu,
+          onPanStart: (_) => _onCaretHandleDragStart(),
+          onPanUpdate: _onCaretHandleDragUpdate,
+          onPanEnd: (_) => _onCaretHandleDragEnd(),
+          onPanCancel: _onCaretHandleDragEnd,
+          child: SizedBox(
+            width: touchSize,
+            height: _caretKnobGap + _handleRadius * 2 + 12,
+            child: CustomPaint(
+              painter: _CaretKnobPainter(
+                color: color,
+                gap: _caretKnobGap,
+                radius: _handleRadius,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // Scrolling while a handle, a long press or the mouse drags a selection
+  // past the top or bottom of the editor.
+
+  Timer? _autoScrollTimer;
+  Offset _autoScrollPointer = Offset.zero;
+  void Function(Offset global)? _autoScrollFollow;
+
+  /// How far from the editor's top or bottom edge scrolling starts.
+  static const double _autoScrollZone = 48;
+
+  /// The fastest scrolling, in pixels per tick (about 60 a second).
+  static const double _autoScrollMaxStep = 20;
+
+  /// Starts (or keeps up, or stops) scrolling for a drag at [global];
+  /// after each step [follow] is called again with the pointer, so the
+  /// selection keeps up with the text moving under it.
+  void _autoScroll(Offset global, void Function(Offset global) follow) {
+    _autoScrollPointer = global;
+    _autoScrollFollow = follow;
+    if (_autoScrollStep(global) == 0) return _stopAutoScroll();
+    _autoScrollTimer ??= Timer.periodic(
+      const Duration(milliseconds: 16),
+      (_) => _autoScrollTick(),
+    );
+  }
+
+  void _stopAutoScroll() {
+    _autoScrollTimer?.cancel();
+    _autoScrollTimer = null;
+    _autoScrollFollow = null;
+  }
+
+  void _autoScrollTick() {
+    final step = _autoScrollStep(_autoScrollPointer);
+    if (step == 0 || !mounted || !_scrollController.hasClients) {
+      return _stopAutoScroll();
+    }
+    final position = _scrollController.position;
+    final target = (position.pixels + step).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    if (target == position.pixels) return; // At the top or bottom.
+    position.jumpTo(target);
+    final follow = _autoScrollFollow;
+    final pointer = _autoScrollPointer;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (mounted && follow != null && _autoScrollFollow == follow) {
+        follow(pointer);
+      }
+    });
+  }
+
+  /// How much to scroll per tick for a pointer at [global]: negative near
+  /// the top (or above it), positive near the bottom, faster the closer
+  /// (or further past) it is; 0 elsewhere.
+  double _autoScrollStep(Offset global) {
+    if (!_scrollController.hasClients) return 0;
+    final viewport = _scrollController.position.context.notificationContext
+        ?.findRenderObject();
+    if (viewport is! RenderBox || !viewport.hasSize) return 0;
+    final rect = viewport.localToGlobal(Offset.zero) & viewport.size;
+    const zone = _autoScrollZone;
+    double speed(double depth) =>
+        _autoScrollMaxStep * (depth / zone).clamp(0.15, 1.0);
+    if (global.dy < rect.top + zone) return -speed(rect.top + zone - global.dy);
+    if (global.dy > rect.bottom - zone) {
+      return speed(global.dy - (rect.bottom - zone));
+    }
+    return 0;
   }
 
   Widget _buildHandles(BuildContext context) {
     return ValueListenableBuilder<int>(
       valueListenable: _handlesTick,
       builder: (context, _, _) {
+        if (_caretHandleVisible) {
+          return Stack(children: [_caretHandle(_editor.selection.extent)]);
+        }
         if (!_handlesVisible) return const SizedBox.shrink();
         final (start, end) = _editor.document.ordered(_editor.selection);
         return Stack(
@@ -1781,6 +1976,8 @@ class _EditorViewState extends State<EditorView>
           behavior: HitTestBehavior.opaque,
           onPointerDown: _onPointerDown,
           onPointerMove: _onPointerMove,
+          onPointerUp: _onPointerUp,
+          onPointerCancel: _onPointerUp,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTapUp: _onTouchTap,
@@ -1805,12 +2002,12 @@ class _EditorViewState extends State<EditorView>
         ),
       ),
     );
-    if (_handlesVisible || _handlesPortal.isShowing) {
+    if (_anyHandleVisible || _handlesPortal.isShowing) {
       // After layout: the handles' places depend on it, and the portal
       // may not be shown or hidden during build.
       SchedulerBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        if (!_handlesVisible) {
+        if (!_anyHandleVisible) {
           if (_handlesPortal.isShowing) _handlesPortal.hide();
           return;
         }
@@ -2092,4 +2289,30 @@ class _HandlePainter extends CustomPainter {
       old.color != color ||
       old.lineHeight != lineHeight ||
       old.radius != radius;
+}
+
+/// The caret handle: a short stem under the caret and a round knob, to
+/// drag the caret with a finger.
+class _CaretKnobPainter extends CustomPainter {
+  _CaretKnobPainter({
+    required this.color,
+    required this.gap,
+    required this.radius,
+  });
+
+  final Color color;
+  final double gap;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    final x = size.width / 2;
+    canvas.drawRect(Rect.fromLTWH(x - 1, 0, 2, gap + radius), paint);
+    canvas.drawCircle(Offset(x, gap + radius), radius, paint);
+  }
+
+  @override
+  bool shouldRepaint(_CaretKnobPainter old) =>
+      old.color != color || old.gap != gap || old.radius != radius;
 }

@@ -112,13 +112,18 @@ to it.
     (`grapheme.dart`, its table generated from Unicode 15.1 data). An input
     method's composition (Chinese, Japanese, Korean, dead-key accents) is
     one undo step per committed word (`EditKind.composing`).
+12. ✅ Touch: a tap puts a round handle under the caret to drag it with a
+    finger (a tap on it opens Paste / Select all; typing or a mouse hides
+    it). Dragging a selection or caret handle, a long-press selection or
+    a mouse selection near the editor's top or bottom edge scrolls it,
+    faster the closer it gets. On phones and tablets the picture's resize
+    corner and table column borders have finger-sized grab areas; a
+    sideways drag near a border resizes the columns, while a tap still
+    places the caret and an up or down drag still scrolls.
 
 ## Known gaps
 
 - Desktop-first: only tested in widget tests and on macOS so far.
-- Touch: no handle for a collapsed caret (tap to move it); dragging a
-  handle does not scroll the editor; resizing pictures and table columns
-  is easiest with a mouse.
 - Windows and Linux have no native clipboard code yet: they copy and
   paste plain text (rich paste still works between editors in the app).
 - On the web, Cmd/Ctrl+C/X/V carry HTML through the browser's clipboard
