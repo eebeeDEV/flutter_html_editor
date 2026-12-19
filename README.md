@@ -2,32 +2,32 @@
 
 A rich-text / HTML editor for Flutter, written in pure Dart: no
 third-party editor packages, no web view. Apps use `PureEditor`,
-`PureEditorController` and `PureEditorToolbar` (the package names,
-`editor_core` and `editor_flutter`, are still to be decided).
+`PureEditorController` and `PureEditorToolbar` from the `pure_editor`
+package, which builds on the pure-Dart `pure_editor_core`.
 
 ```
 packages/
-  editor_core/      pure Dart, zero runtime deps: document model, formatting,
-                    operations, selection, undo/redo, HTML and Markdown
-                    parse/serialize
-  editor_flutter/   Flutter widget: custom render objects, caret, selection,
-                    keyboard + IME input
-example/            demo app
+  pure_editor_core/   pure Dart, zero runtime deps: document model,
+                      formatting, operations, selection, undo/redo, HTML and
+                      Markdown parse/serialize
+  pure_editor/        Flutter widget: custom render objects, caret,
+                      selection, keyboard + IME input
+example/              demo app
 ```
 
 It is a Dart pub workspace: run `flutter pub get` once at the root.
 
 How to use it, one small example per feature:
-[editor_flutter](packages/editor_flutter/README.md) (the widget) and
-[editor_core](packages/editor_core/README.md) (pure Dart: converting and
+[pure_editor](packages/pure_editor/README.md) (the widget) and
+[pure_editor_core](packages/pure_editor_core/README.md) (pure Dart: converting and
 cleaning HTML and Markdown, building documents).
 
 ## Commands
 
 ```bash
-cd packages/editor_core && dart test           # core unit tests
-cd packages/editor_flutter && flutter test      # widget tests
-cd packages/editor_core && dart run tool/benchmark.dart  # long-document timings
+cd packages/pure_editor_core && dart test           # core unit tests
+cd packages/pure_editor && flutter test      # widget tests
+cd packages/pure_editor_core && dart run tool/benchmark.dart  # long-document timings
 flutter analyze                                 # whole workspace
 cd example && flutter run -d macos              # or windows, linux, chrome, ...
 cd example && dart run tool/check_readme_snippets.dart  # README examples compile
@@ -81,7 +81,7 @@ to it.
    through the HTML parser, which keeps what the editor supports and drops
    anything unsafe. Between editors, formatting, pictures and tables come
    back exactly (selected cells paste as a table). The HTML clipboard is a
-   small plugin in `editor_flutter` (`RichClipboard`): native code for
+   small plugin in `pure_editor` (`RichClipboard`): native code for
    macOS, iOS and Android, the browser's clipboard events on the web. Word, line and document
    movement and deletion the way each platform does it (Alt or Ctrl+arrows,
    Cmd+arrows, Home/End, Ctrl+Home/End, Alt/Cmd/Ctrl+Backspace). Touch:

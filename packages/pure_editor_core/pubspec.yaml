@@ -1,0 +1,23 @@
+name: pure_editor_core
+description: The pure-Dart core of PureEditor, a rich-text document model with undo and HTML and Markdown reading and writing. No Flutter needed.
+version: 0.1.0
+repository: https://github.com/eebeeDEV/flutter_html_editor/tree/main/packages/pure_editor_core
+issue_tracker: https://github.com/eebeeDEV/flutter_html_editor/issues
+topics:
+  - rich-text
+  - html
+  - markdown
+  - parser
+  - text-editor
+publish_to: none
+
+environment:
+  sdk: ^3.12.0
+
+resolution: workspace
+
+# Intentionally no runtime dependencies.
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.26.0

@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:editor_flutter/editor_flutter.dart';
+import 'package:pure_editor/pure_editor.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
