@@ -1,6 +1,8 @@
 import 'block.dart';
 import 'document.dart';
 import 'history.dart';
+import 'html/html_parser.dart';
+import 'html/html_serializer.dart';
 import 'inline_text.dart';
 import 'operation.dart';
 import 'position.dart';
@@ -299,16 +301,17 @@ class Editor {
     for (final row in table.rows)
       ParagraphBlock(
         id: 'line',
-        content: [
-          for (final cell in row)
-            for (final block in cell.blocks)
-              if (block is ParagraphBlock && block.content.isNotEmpty)
-                block.content,
-        ].fold<InlineText>(
-          InlineText.empty,
-          (line, text) =>
-              line.isEmpty ? text : line + InlineText.plain(' ') + text,
-        ),
+        content:
+            [
+              for (final cell in row)
+                for (final block in cell.blocks)
+                  if (block is ParagraphBlock && block.content.isNotEmpty)
+                    block.content,
+            ].fold<InlineText>(
+              InlineText.empty,
+              (line, text) =>
+                  line.isEmpty ? text : line + InlineText.plain(' ') + text,
+            ),
       ),
   ];
 
@@ -471,9 +474,7 @@ class Editor {
     final table = cells.table;
     final at = below ? cells.lastRow + 1 : cells.firstRow;
     final rows = [...table.rows];
-    rows.insert(at, [
-      for (var c = 0; c < table.columnCount; c++) _newCell(),
-    ]);
+    rows.insert(at, [for (var c = 0; c < table.columnCount; c++) _newCell()]);
     _replaceTable(table, table.copyWith(rows: rows), _selection);
   }
 
@@ -686,9 +687,7 @@ class Editor {
       final tx = _TransactionBuilder(this);
       final index = _document.indexInParent(current.id) + caret.offset;
       final line = ParagraphBlock(id: _newBlockId());
-      tx.add(
-        InsertBlock(index, line, cellId: _document.parentOf(current.id)),
-      );
+      tx.add(InsertBlock(index, line, cellId: _document.parentOf(current.id)));
       tx.commit(
         caret.offset == 0
             ? _selection
@@ -895,6 +894,29 @@ class Editor {
   String get selectedText {
     final content = selectedContent;
     return content.isEmpty ? '' : Document(content).toPlainText();
+  }
+
+  /// The selection as HTML, for other apps (see [serializeHtml]). Empty
+  /// for a collapsed selection.
+  String get selectedHtml {
+    final content = selectedContent;
+    return content.isEmpty ? '' : serializeHtml(Document(content));
+  }
+
+  /// Pastes [html] (from another app, a web page, an office suite) at the
+  /// selection, as one undo step. It goes through [parseHtml], which keeps
+  /// only what the editor supports and drops anything unsafe. HTML with no
+  /// content (just markup or white space) changes nothing and returns
+  /// false.
+  bool insertHtml(String html) {
+    final blocks = parseHtml(html).blocks;
+    final empty =
+        blocks.length == 1 &&
+        blocks.single is ParagraphBlock &&
+        (blocks.single as ParagraphBlock).content.isEmpty;
+    if (empty) return false;
+    insertContent(blocks);
+    return true;
   }
 
   /// The selected cells as a table of their own.
@@ -1411,8 +1433,7 @@ class Editor {
     });
   }
 
-  static DocPosition _endOf(Block block) =>
-      DocPosition(block.id, block.length);
+  static DocPosition _endOf(Block block) => DocPosition(block.id, block.length);
 
   /// The position one step before [p]: the previous character, the end of
   /// the previous block (in the same cell, else in the previous cell), ...
@@ -1566,7 +1587,8 @@ class _TransactionBuilder {
         0,
       );
     }
-    if (_document.blockById(end.blockId) is! ParagraphBlock && end.offset == 0) {
+    if (_document.blockById(end.blockId) is! ParagraphBlock &&
+        end.offset == 0) {
       final siblings = _document.siblingsOf(end.blockId);
       final previous = siblings[_document.indexInParent(end.blockId) - 1];
       end = DocPosition(previous.id, previous.length);

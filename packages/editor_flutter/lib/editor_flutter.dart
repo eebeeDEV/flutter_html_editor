@@ -7,6 +7,8 @@ export 'src/blocks/block_box.dart';
 export 'src/blocks/image_block_view.dart';
 export 'src/blocks/paragraph_block_view.dart';
 export 'src/blocks/table_block_view.dart';
+export 'src/clipboard/rich_clipboard.dart'
+    show RichClipboard, RichClipboardData;
 export 'src/editor_controller.dart';
 export 'src/editor_styles.dart';
 export 'src/editor_toolbar.dart';

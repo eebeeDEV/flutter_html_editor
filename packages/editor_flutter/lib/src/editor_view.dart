@@ -15,6 +15,7 @@ import 'blocks/block_frame.dart';
 import 'blocks/image_block_view.dart';
 import 'blocks/paragraph_block_view.dart';
 import 'blocks/table_block_view.dart';
+import 'clipboard/rich_clipboard.dart';
 import 'editor_controller.dart';
 import 'editor_styles.dart';
 
@@ -127,6 +128,7 @@ class _EditorViewState extends State<EditorView>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _disableBrowserMenu();
+    _listenToBrowserClipboard();
     _scrollController.addListener(_hideMenu);
     widget.controller.addListener(_onEditorChanged);
     _focusNode.addListener(_onFocusChanged);
@@ -151,6 +153,7 @@ class _EditorViewState extends State<EditorView>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _stopBrowserClipboard?.call();
     _menu.remove();
     _enableBrowserMenu();
     _handlesTick.dispose();
@@ -594,16 +597,22 @@ class _EditorViewState extends State<EditorView>
         : null;
     if (formatting != null) {
       formatting();
-    } else if (primary && !shift && key == LogicalKeyboardKey.keyC) {
-      copySelection();
-    } else if (primary && !shift && key == LogicalKeyboardKey.keyX) {
-      cutSelection();
-    } else if (primary && key == LogicalKeyboardKey.keyV) {
-      // In a browser, its own paste puts the text into the hidden input,
-      // which reports it like typing (see _applyDelta); reading the
-      // clipboard from code would ask the user for permission.
+    } else if (primary &&
+            !shift &&
+            (key == LogicalKeyboardKey.keyC ||
+                key == LogicalKeyboardKey.keyX) ||
+        primary && key == LogicalKeyboardKey.keyV) {
+      // In a browser these go to its copy, cut and paste events (see
+      // _listenToBrowserClipboard): reading the clipboard from code would
+      // ask the user for permission.
       if (kIsWeb) return KeyEventResult.ignored;
-      paste();
+      if (key == LogicalKeyboardKey.keyC) {
+        copySelection();
+      } else if (key == LogicalKeyboardKey.keyX) {
+        cutSelection();
+      } else {
+        paste();
+      }
     } else if (primary && key == LogicalKeyboardKey.keyZ) {
       shift ? _editor.redo() : _editor.undo();
     } else if (primary && !apple && key == LogicalKeyboardKey.keyY) {
@@ -907,15 +916,24 @@ class _EditorViewState extends State<EditorView>
   static String _normalizeLineBreaks(String text) =>
       text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
 
-  /// Copies the selection: its plain text to the system clipboard, and its
-  /// content (formatting, pictures, tables) for pasting in an editor.
-  Future<void> copySelection() async {
+  /// What copying the selection puts on the clipboard (plain text and
+  /// HTML, for other apps), remembering the content itself for pasting in
+  /// an editor. Null when nothing is selected.
+  ({String text, String html})? _copy() {
     final content = _editor.selectedContent;
-    if (content.isEmpty) return;
+    if (content.isEmpty) return null;
     final text = _editor.selectedText;
     _copiedContent = content;
     _copiedText = text;
-    await Clipboard.setData(ClipboardData(text: text));
+    return (text: text, html: _editor.selectedHtml);
+  }
+
+  /// Copies the selection to the system clipboard as plain text and HTML,
+  /// so other apps (mail, office suites, browsers) keep its formatting.
+  Future<void> copySelection() async {
+    final data = _copy();
+    if (data == null) return;
+    await RichClipboard.write(text: data.text, html: data.html);
   }
 
   /// Copies the selection, then deletes it.
@@ -926,18 +944,52 @@ class _EditorViewState extends State<EditorView>
     await copied;
   }
 
-  /// Pastes the system clipboard's text at the selection (as the copied
-  /// content, if it came from an editor).
+  /// Pastes the system clipboard at the selection: what an editor copied
+  /// as it was, else its HTML (from a web page or an office suite,
+  /// cleaned by the HTML parser), else its plain text.
   Future<void> paste() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text;
-    if (!mounted || text == null || text.isEmpty) return;
+    final data = await RichClipboard.read();
+    if (mounted) _paste(data);
+  }
+
+  /// Pastes [data]; false if there was nothing to paste.
+  bool _paste(RichClipboardData data) {
+    final text = data.text;
+    final html = data.html;
     final copied = _copiedContentFor(text);
     if (copied != null) {
       _editor.insertContent(copied);
-    } else {
-      _editor.insertText(_normalizeLineBreaks(text));
+      return true;
     }
+    if (html != null && html.trim().isNotEmpty && _editor.insertHtml(html)) {
+      return true;
+    }
+    if (text == null || text.isEmpty) return false;
+    _editor.insertText(_normalizeLineBreaks(text));
+    return true;
+  }
+
+  /// Stops listening to the browser's copy, cut and paste events.
+  VoidCallback? _stopBrowserClipboard;
+
+  /// In a browser, Cmd/Ctrl+C, X and V (and the browser's menus) go
+  /// through its clipboard events, which carry HTML and need no
+  /// permission. Only the focused editor answers them.
+  void _listenToBrowserClipboard() {
+    _stopBrowserClipboard = listenToBrowserClipboard(
+      onCopy: () => _focusNode.hasFocus ? _copy() : null,
+      onCut: () {
+        if (!_focusNode.hasFocus) return null;
+        final data = _copy();
+        if (data != null) _editor.deleteSelection();
+        return data;
+      },
+      onPaste: (data) {
+        if (!_focusNode.hasFocus) return false;
+        _hideMenu();
+        return _paste(data);
+      },
+    );
   }
 
   // ---------------------------------------------------------------------------

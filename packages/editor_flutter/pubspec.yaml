@@ -19,3 +19,16 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+
+# Native code for RichClipboard (HTML on the clipboard). The web uses the
+# browser's clipboard from Dart; Windows and Linux fall back to plain text.
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: dev.htmleditor.editor_flutter
+        pluginClass: EditorFlutterPlugin
+      ios:
+        pluginClass: EditorFlutterPlugin
+      macos:
+        pluginClass: EditorFlutterPlugin

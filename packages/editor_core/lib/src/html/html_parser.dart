@@ -19,7 +19,11 @@ import 'sanitize.dart';
 ///   `code`/`kbd`/`samp`/`tt`, `a href`
 /// - inline `style` with `font-weight`, `font-style` and `text-decoration`,
 ///   which is how Google Docs and Word format pasted HTML (including
-///   `font-weight: normal` to cancel an outer `<b>`).
+///   `font-weight: normal` to cancel an outer `<b>`). Bold and italic in
+///   the `font` shorthand count too.
+/// - simple class rules (`.c` or `tag.c`) from `<style>` blocks, applied
+///   before the element's own `style`: how macOS and iOS write formatted
+///   text (converted from RTF) as HTML.
 /// - whitespace collapsing as browsers do, except inside `<pre>`.
 ///
 /// Dropped with their content: `script`, `style`, `head`, `template`,
@@ -39,11 +43,41 @@ import 'sanitize.dart';
 Document parseHtml(String html, {String Function()? newId}) {
   var next = 0;
   final ids = newId ?? () => 'h${next++}';
-  final builder = _DocumentBuilder(ids);
+  final builder = _DocumentBuilder(ids, _classStyles(html));
   for (final token in _tokenize(html)) {
     builder.add(token);
   }
   return builder.finish();
+}
+
+/// The declarations of `<style>` rules whose selector is a single class,
+/// with or without a tag (`.c`, `p.c`), by selector. Other rules are
+/// ignored: pasted HTML only needs what was set per element.
+Map<String, String> _classStyles(String html) {
+  final rules = <String, String>{};
+  final styles = RegExp(
+    r'<style\b[^>]*>(.*?)</style\s*>',
+    caseSensitive: false,
+    dotAll: true,
+  );
+  final rule = RegExp(r'([^{}]+)\{([^{}]*)\}');
+  final selector = RegExp(r'^[a-z0-9]*\.[\w-]+$');
+  for (final style in styles.allMatches(html)) {
+    final css = style
+        .group(1)!
+        .replaceAll(RegExp(r'/\*.*?\*/', dotAll: true), '');
+    for (final match in rule.allMatches(css)) {
+      for (final name in match.group(1)!.split(',')) {
+        final key = name.trim().toLowerCase();
+        if (!selector.hasMatch(key)) continue;
+        final previous = rules[key];
+        rules[key] = previous == null
+            ? match.group(2)!
+            : '$previous;${match.group(2)!}';
+      }
+    }
+  }
+  return rules;
 }
 
 // -----------------------------------------------------------------------------
@@ -357,7 +391,26 @@ const _maxTableRows = 1000;
 const _maxTableColumns = 50;
 
 class _DocumentBuilder {
-  _DocumentBuilder(this._newId);
+  _DocumentBuilder(this._newId, this._classStyles);
+
+  /// Rules from `<style>` blocks, by `.class` or `tag.class`.
+  final Map<String, String> _classStyles;
+
+  /// An element's style: its classes' rules, then its own `style`.
+  String? _style(String tag, Map<String, String> attributes) {
+    final own = attributes['style'];
+    final classes = attributes['class'];
+    if (_classStyles.isEmpty || classes == null) return own;
+    final parts = [
+      for (final name in classes.toLowerCase().split(RegExp(r'\s+')))
+        if (name.isNotEmpty) ...[
+          ?_classStyles['.$name'],
+          ?_classStyles['$tag.$name'],
+        ],
+      ?own,
+    ];
+    return parts.isEmpty ? null : parts.join(';');
+  }
 
   /// Open tables (the innermost last); tables inside a cell only count in
   /// [_nestedTables].
@@ -525,7 +578,7 @@ class _DocumentBuilder {
         _preDepth++;
         _atPreStart = true;
       }
-      final styled = _styleFrame(name, tag.attributes['style']);
+      final styled = _styleFrame(name, _style(name, tag.attributes));
       if (styled != null && !_voidElements.contains(name)) _inline.add(styled);
       return;
     }
@@ -569,7 +622,7 @@ class _DocumentBuilder {
         );
         if (family != null) add.add(Mark.fontFamily(family));
     }
-    final styled = _styleFrame(name, attributes['style']);
+    final styled = _styleFrame(name, _style(name, attributes));
     if (styled == null) {
       return add.isEmpty ? null : _InlineFrame(name, add: add);
     }
@@ -619,6 +672,17 @@ class _DocumentBuilder {
               add.add(Mark.fontFamily(family));
               break;
             }
+          }
+        case 'font':
+          // Only bold and italic: the shorthand's family and size are
+          // usually the source app's default font.
+          final words = value.split(RegExp(r'\s+'));
+          if (words.contains('bold') ||
+              words.any((w) => (int.tryParse(w) ?? 0) >= 600)) {
+            add.add(Mark.bold);
+          }
+          if (words.contains('italic') || words.contains('oblique')) {
+            add.add(Mark.italic);
           }
         case 'font-size':
           final size = parseCssFontSize(value);
@@ -690,9 +754,7 @@ class _DocumentBuilder {
       if (format.type == BlockType.codeBlock) {
         content = content.removeMark(0, content.length, MarkType.code);
       }
-      _out.add(
-        ParagraphBlock(id: _newId(), content: content, format: format),
-      );
+      _out.add(ParagraphBlock(id: _newId(), content: content, format: format));
     }
     _runs.clear();
   }
@@ -836,7 +898,9 @@ class _DocumentBuilder {
     table.cellBlocks = null;
     final row = table.row ??= [];
     row.add(
-      blocks.isEmpty ? _emptyCell() : TableBlockCell(id: _newId(), blocks: blocks),
+      blocks.isEmpty
+          ? _emptyCell()
+          : TableBlockCell(id: _newId(), blocks: blocks),
     );
     for (var i = 1; i < table.cellColspan; i++) {
       row.add(_emptyCell());

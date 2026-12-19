@@ -63,9 +63,14 @@ to it.
    (thead/tbody/th, `<colgroup>` widths, colspan padded, nested tables
    flattened)
 7. ✅ Clipboard and touch: Cmd/Ctrl+C/X/V and a right-click menu (Cut,
-   Copy, Paste, Select all); copying puts plain text on the system
-   clipboard and pasting it back into an editor keeps formatting, pictures
-   and tables (selected cells paste as a table). Word, line and document
+   Copy, Paste, Select all). Copying puts plain text and HTML on the
+   system clipboard, so mail, office suites and browsers keep the
+   formatting; pasting HTML from them (Google Docs, Word, web pages) goes
+   through the HTML parser, which keeps what the editor supports and drops
+   anything unsafe. Between editors, formatting, pictures and tables come
+   back exactly (selected cells paste as a table). The HTML clipboard is a
+   small plugin in `editor_flutter` (`RichClipboard`): native code for
+   macOS, iOS and Android, the browser's clipboard events on the web. Word, line and document
    movement and deletion the way each platform does it (Alt or Ctrl+arrows,
    Cmd+arrows, Home/End, Ctrl+Home/End, Alt/Cmd/Ctrl+Backspace). Touch:
    long press selects a word, double tap a word, triple tap the paragraph;
@@ -81,10 +86,16 @@ to it.
 - Touch: no handle for a collapsed caret (tap to move it); dragging a
   handle does not scroll the editor; resizing pictures and table columns
   is easiest with a mouse.
-- Rich paste only works between editors in the same app: other apps get
-  (and give) plain text. No HTML on the system clipboard yet.
-- On the web, pasting goes through the browser (Cmd/Ctrl+V); the menu's
-  Paste asks the browser to read the clipboard, which it may refuse.
+- Windows and Linux have no native clipboard code yet: they copy and
+  paste plain text (rich paste still works between editors in the app).
+- On the web, Cmd/Ctrl+C/X/V carry HTML through the browser's clipboard
+  events; the menu's Copy and Paste ask the browser's clipboard API
+  instead, which may ask for permission or fall back to plain text.
+- In the iOS Simulator, text copied on the Mac arrives as plain text:
+  the simulator's clipboard sync only passes plain text. Copies made
+  inside iOS (or on a real device) keep their formatting.
+- Pasted HTML that starts with a paragraph joins it to the one at the
+  caret (as typed text would); a pasted heading's level is then lost.
 - Word movement treats letters, digits and `_` as word characters; it does
   not use the platform's word-break rules (for example for Thai or
   Japanese). Line keys use the text layout.
