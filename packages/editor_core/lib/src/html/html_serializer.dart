@@ -197,6 +197,8 @@ const _markOrder = [
   MarkType.italic,
   MarkType.underline,
   MarkType.strikethrough,
+  MarkType.superscript,
+  MarkType.subscript,
   MarkType.code,
 ];
 
@@ -247,6 +249,8 @@ String _tagName(MarkType type) => switch (type) {
   MarkType.italic => 'em',
   MarkType.underline => 'u',
   MarkType.strikethrough => 's',
+  MarkType.superscript => 'sup',
+  MarkType.subscript => 'sub',
   MarkType.code => 'code',
   MarkType.fontFamily ||
   MarkType.fontSize ||

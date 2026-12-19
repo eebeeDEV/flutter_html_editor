@@ -78,6 +78,8 @@ abstract class PureEditorStrings {
   String get italic;
   String get underline;
   String get strikethrough;
+  String get superscript;
+  String get subscript;
   String get inlineCode;
   String get bulletedList;
   String get numberedList;
@@ -240,6 +242,10 @@ class PureEditorStringsEn extends PureEditorStrings {
   String get underline => 'Underline';
   @override
   String get strikethrough => 'Strikethrough';
+  @override
+  String get superscript => 'Superscript';
+  @override
+  String get subscript => 'Subscript';
   @override
   String get inlineCode => 'Inline code';
   @override

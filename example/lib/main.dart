@@ -55,7 +55,7 @@ const _sampleHtml =
 <a href="https://flutter.dev">flutter.dev</a>.</p>
 <h2>Blocks</h2>
 <p>Type <code># </code>, <code>- </code>, <code>1. </code> or <code>&gt; </code>
-at the start of a line, or use the toolbar:</p>
+at the start of a line, type <code>/</code> for a menu, or use the toolbar:</p>
 <ul>
   <li>Bullet lists, <strong>Tab</strong> to nest
     <ul><li>nested item<ol><li>numbered inside</li><li>second</li></ol></li></ul>
@@ -70,6 +70,7 @@ if (ready) {
   ship();
 }</code></pre>
 <p>Emoji and flags such as 👩‍💻 🇳🇱 👍🏽 and accented letters count as one character for the arrow keys and Backspace.</p>
+<p>Superscript and subscript: E = mc<sup>2</sup>, H<sub>2</sub>O (Cmd/Ctrl+. and Cmd/Ctrl+,)</p>
 <p>Type --- and press Enter for a horizontal line:</p>
 <hr>
 <h2>Colours and alignment</h2>

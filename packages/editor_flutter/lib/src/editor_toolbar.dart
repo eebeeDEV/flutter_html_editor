@@ -70,6 +70,8 @@ class PureEditorToolbar extends StatefulWidget {
     PureEditorTool.italic,
     PureEditorTool.underline,
     PureEditorTool.strikethrough,
+    PureEditorTool.superscript,
+    PureEditorTool.subscript,
     PureEditorTool.inlineCode,
     PureEditorTool.textColor,
     PureEditorTool.highlight,
@@ -443,6 +445,18 @@ class _PureEditorToolbarState extends State<PureEditorToolbar>
         strings.strikethrough,
         'Shift+X',
         Mark.strikethrough,
+      ),
+      PureEditorTool.superscript => mark(
+        icons.superscript,
+        strings.superscript,
+        '.',
+        Mark.superscript,
+      ),
+      PureEditorTool.subscript => mark(
+        icons.subscript,
+        strings.subscript,
+        ',',
+        Mark.subscript,
       ),
       PureEditorTool.inlineCode => mark(
         icons.inlineCode,

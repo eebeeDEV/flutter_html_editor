@@ -39,6 +39,10 @@ class PureEditorStringsEs extends PureEditorStrings {
   @override
   String get strikethrough => 'Tachado';
   @override
+  String get superscript => 'Superíndice';
+  @override
+  String get subscript => 'Subíndice';
+  @override
   String get inlineCode => 'Código en línea';
   @override
   String get bulletedList => 'Lista con viñetas';

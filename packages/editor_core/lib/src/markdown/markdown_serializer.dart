@@ -351,6 +351,8 @@ const _markOrder = [
   MarkType.bold,
   MarkType.italic,
   MarkType.strikethrough,
+  MarkType.superscript,
+  MarkType.subscript,
   MarkType.code,
 ];
 

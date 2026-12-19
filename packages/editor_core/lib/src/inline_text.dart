@@ -7,6 +7,13 @@ enum MarkType {
   italic,
   underline,
   strikethrough,
+
+  /// Raised, smaller text (x²). A run is never both superscript and
+  /// subscript.
+  superscript,
+
+  /// Lowered, smaller text (H₂O).
+  subscript,
   code,
   link,
   fontFamily,
@@ -51,6 +58,8 @@ final class Mark {
   static const underline = Mark._(MarkType.underline);
   static const strikethrough = Mark._(MarkType.strikethrough);
   static const code = Mark._(MarkType.code);
+  static const superscript = Mark._(MarkType.superscript);
+  static const subscript = Mark._(MarkType.subscript);
 
   final MarkType type;
 

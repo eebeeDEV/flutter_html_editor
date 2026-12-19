@@ -94,7 +94,8 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
           placeholder: placeholder,
         )
         ..handleLinks = handleLinks
-        ..semantics = semantics;
+        ..semantics = semantics
+        ..scripts = styles.scriptRuns(content, style);
 
   @override
   void updateRenderObject(
@@ -117,7 +118,8 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
       ..findMatchColor = findMatchColor
       ..placeholder = placeholder
       ..handleLinks = handleLinks
-      ..semantics = semantics;
+      ..semantics = semantics
+      ..scripts = styles.scriptRuns(content, style);
   }
 }
 
@@ -320,6 +322,59 @@ class RenderParagraphBlock extends RenderBox
         markNeedsLayout();
     }
     markNeedsSemanticsUpdate();
+  }
+
+  // --- Superscript and subscript ---------------------------------------------
+
+  List<ScriptRun> _scripts = const [];
+  set scripts(List<ScriptRun> value) {
+    if (listEquals(value, _scripts)) return;
+    _scripts = value;
+    markNeedsPaint();
+  }
+
+  /// Paints each script run where the layout left room for it, moved up
+  /// or down: line by line, as the run may wrap.
+  void _paintScripts(Canvas canvas, Offset offset) {
+    final text = span.toPlainText(includeSemanticsLabels: false);
+    final scaler = _painter.textScaler;
+    for (final run in _scripts) {
+      if (run.end > text.length) continue;
+      final shift = scaler.scale(run.shift);
+      var i = run.start;
+      while (i < run.end) {
+        // The characters of the run on the same line as the one at i.
+        final first = _charBox(i);
+        if (first == null) break;
+        var lineEnd = _nextChar(text, i);
+        var left = first.left;
+        while (lineEnd < run.end) {
+          final box = _charBox(lineEnd);
+          if (box == null || (box.top - first.top).abs() > 1) break;
+          left = math.min(left, box.left);
+          lineEnd = _nextChar(text, lineEnd);
+        }
+        final painter = TextPainter(
+          text: TextSpan(text: text.substring(i, lineEnd), style: run.style),
+          textDirection: _painter.textDirection,
+          textScaler: scaler,
+        )..layout();
+        painter.paint(canvas, offset + Offset(left, first.top + shift));
+        painter.dispose();
+        i = lineEnd;
+      }
+    }
+  }
+
+  Rect? _charBox(int index) {
+    final boxes = _boxes(index, index + 1);
+    return boxes.isEmpty ? null : boxes.first;
+  }
+
+  static int _nextChar(String text, int index) {
+    final unit = text.codeUnitAt(index);
+    final pair = unit >= 0xD800 && unit <= 0xDBFF && index + 1 < text.length;
+    return index + (pair ? 2 : 1);
   }
 
   // --- Screen readers ---------------------------------------------------------
@@ -784,6 +839,7 @@ class RenderParagraphBlock extends RenderBox
       _painter.paint(canvas, offset + _aboveOrigin);
     }
     _shownPlaceholder?.paint(canvas, offset + _aboveOrigin);
+    if (_scripts.isNotEmpty) _paintScripts(canvas, offset);
 
     final composing = _composing;
     if (composing != null && !composing.isCollapsed) {

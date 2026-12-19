@@ -1799,21 +1799,29 @@ class Editor {
     if (mark.type == MarkType.link) {
       throw ArgumentError('Use setLink for links.');
     }
+    // Superscript and subscript replace each other.
+    final opposite = _oppositeScript(mark.type);
     if (_selection.isCollapsed) {
       final current = typingMarks;
       _typingMarks = current.any((m) => m.type == mark.type)
           ? current.where((m) => m.type != mark.type).toSet()
-          : {...current, mark};
+          : {...current.where((m) => m.type != opposite), mark};
       _notify();
       return;
     }
     final remove = isMarkActive(mark.type);
-    _format(
-      _selection,
-      (c, s, e) =>
-          remove ? c.removeMark(s, e, mark.type) : c.addMark(s, e, mark),
-    );
+    _format(_selection, (c, s, e) {
+      if (remove) return c.removeMark(s, e, mark.type);
+      final cleared = opposite == null ? c : c.removeMark(s, e, opposite);
+      return cleared.addMark(s, e, mark);
+    });
   }
+
+  static MarkType? _oppositeScript(MarkType type) => switch (type) {
+    MarkType.superscript => MarkType.subscript,
+    MarkType.subscript => MarkType.superscript,
+    _ => null,
+  };
 
   /// Links the selection to [href], or removes the link if [href] is null.
   /// With a collapsed caret: removing unlinks the whole link around the
@@ -1862,12 +1870,19 @@ class Editor {
     if (mark.type == MarkType.link) {
       throw ArgumentError('Use setLink for links.');
     }
+    final opposite = _oppositeScript(mark.type);
     if (_selection.isCollapsed) {
-      _typingMarks = {...typingMarks.where((m) => m.type != mark.type), mark};
+      _typingMarks = {
+        ...typingMarks.where((m) => m.type != mark.type && m.type != opposite),
+        mark,
+      };
       _notify();
       return;
     }
-    _format(_selection, (c, s, e) => c.addMark(s, e, mark));
+    _format(_selection, (c, s, e) {
+      final cleared = opposite == null ? c : c.removeMark(s, e, opposite);
+      return cleared.addMark(s, e, mark);
+    });
   }
 
   /// Removes every mark of [type] from the selection (or from the text typed

@@ -43,6 +43,8 @@ enum PureEditorTool implements PureEditorToolbarItem {
   italic,
   underline,
   strikethrough,
+  superscript,
+  subscript,
   inlineCode,
 
   /// Hidden when textColors is empty.
@@ -145,6 +147,8 @@ class PureEditorToolbarIcons {
     this.italic = const Icon(Icons.format_italic),
     this.underline = const Icon(Icons.format_underlined),
     this.strikethrough = const Icon(Icons.format_strikethrough),
+    this.superscript = const Icon(Icons.superscript),
+    this.subscript = const Icon(Icons.subscript),
     this.inlineCode = const Icon(Icons.code),
     this.textColor = const Icon(Icons.format_color_text),
     this.highlight = const Icon(Icons.border_color_outlined),
@@ -175,6 +179,8 @@ class PureEditorToolbarIcons {
   final Widget italic;
   final Widget underline;
   final Widget strikethrough;
+  final Widget superscript;
+  final Widget subscript;
   final Widget inlineCode;
 
   /// Drawn above a bar in the current colour.

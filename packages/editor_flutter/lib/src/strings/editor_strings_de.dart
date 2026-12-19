@@ -39,6 +39,10 @@ class PureEditorStringsDe extends PureEditorStrings {
   @override
   String get strikethrough => 'Durchgestrichen';
   @override
+  String get superscript => 'Hochgestellt';
+  @override
+  String get subscript => 'Tiefgestellt';
+  @override
   String get inlineCode => 'Code im Text';
   @override
   String get bulletedList => 'Aufzählung';
