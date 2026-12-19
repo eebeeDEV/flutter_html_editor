@@ -7,6 +7,10 @@ package, which builds on the pure-Dart `pure_editor_core`.
 
 ![The toolbar above a document with every kind of text](packages/pure_editor/screenshots/editor.png)
 
+The same document in a dark theme:
+
+![The same document in a dark theme](packages/pure_editor/screenshots/editor_dark.png)
+
 ```
 packages/
   pure_editor_core/   pure Dart, zero runtime deps: document model,

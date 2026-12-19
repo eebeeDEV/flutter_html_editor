@@ -6,6 +6,10 @@ Android, iOS, the web, macOS, Windows and Linux.
 
 ![The toolbar above a document with headings, formatting, lists, checklists, a quote, code, a table, right-to-left text and a picture](https://raw.githubusercontent.com/eebeeDEV/flutter_html_editor/main/packages/pure_editor/screenshots/editor.png)
 
+The same document in a dark theme:
+
+![The same document in a dark theme](https://raw.githubusercontent.com/eebeeDEV/flutter_html_editor/main/packages/pure_editor/screenshots/editor_dark.png)
+
 Each example below shows one feature. In them, `controller` is your
 `PureEditorController` and `context` is a `BuildContext`.
 
