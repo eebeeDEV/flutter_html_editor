@@ -4,6 +4,7 @@ library;
 export 'package:editor_core/editor_core.dart';
 
 export 'src/blocks/block_box.dart';
+export 'src/blocks/divider_block_view.dart';
 export 'src/blocks/image_block_view.dart';
 export 'src/blocks/paragraph_block_view.dart';
 export 'src/blocks/table_block_view.dart';

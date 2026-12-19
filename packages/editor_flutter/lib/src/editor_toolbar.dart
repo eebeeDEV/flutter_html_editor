@@ -343,6 +343,13 @@ class _PureEditorToolbarState extends State<PureEditorToolbar>
             'Shift+7',
             BlockType.numberedList,
           ),
+          _ToolbarButton(
+            key: const ValueKey('toolbar-checklist'),
+            icon: Icons.checklist,
+            tooltip: strings.checklist,
+            active: editor.isBlockTypeActive(BlockType.checkList),
+            onPressed: () => editor.setBlockType(BlockType.checkList),
+          ),
           block(Icons.format_quote, strings.quote, 'Shift+9', BlockType.quote),
           _ToolbarButton(
             icon: Icons.format_indent_decrease,
@@ -385,6 +392,12 @@ class _PureEditorToolbarState extends State<PureEditorToolbar>
             editorFocusNode: editorFocusNode,
             cellColors: widget.cellColors,
             borderColors: widget.borderColors,
+          ),
+          _ToolbarButton(
+            key: const ValueKey('toolbar-divider'),
+            icon: Icons.horizontal_rule,
+            tooltip: strings.horizontalLine,
+            onPressed: editor.insertDivider,
           ),
           _ToolbarButton(
             icon: Icons.format_clear,

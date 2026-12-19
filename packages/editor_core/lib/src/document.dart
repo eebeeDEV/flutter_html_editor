@@ -373,6 +373,7 @@ final class Document {
         (b) => switch (b) {
           ParagraphBlock() => b.text,
           ImageBlock() => b.alt,
+          DividerBlock() => '',
           TableBlock() => b.rows
               .map(
                 (row) => row

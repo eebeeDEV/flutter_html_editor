@@ -460,6 +460,11 @@ class _DocumentBuilder {
   /// Open elements that decide a block's format: ul, ol, li, blockquote,
   /// h1–h6, pre.
   final List<String> _containers = [];
+
+  /// For each of [_containers]: whether a `<ul>` is a checklist, or a
+  /// `<li>` a checklist item, and if known whether it is ticked (else
+  /// null). Null for other containers and plain lists and items.
+  final List<({bool? checked})?> _checks = [];
   String? _skipping;
   int _skipDepth = 0;
 
@@ -616,13 +621,25 @@ class _DocumentBuilder {
       _image(tag.attributes);
       return;
     }
+    if (name == 'hr') {
+      _breakBlock();
+      _out.add(DividerBlock(id: _newId()));
+      return;
+    }
+    if (name == 'input') {
+      _checkbox(tag.attributes);
+      return;
+    }
     if (_tableStart(name, tag)) return;
     if (_blockElements.contains(name)) {
       _breakBlock();
       if (!_voidElements.contains(name) && !tag.selfClosing) {
         _alignments.add((name, _textAlign(name, tag.attributes)));
       }
-      if (_containerElements.contains(name)) _containers.add(name);
+      if (_containerElements.contains(name)) {
+        _containers.add(name);
+        _checks.add(_checkOf(name, tag.attributes));
+      }
       if (name == 'pre') {
         _preDepth++;
         _atPreStart = true;
@@ -646,7 +663,10 @@ class _DocumentBuilder {
       if (aligned != -1) _alignments.removeRange(aligned, _alignments.length);
       if (name == 'pre' && _preDepth > 0) _preDepth--;
       final open = _containers.lastIndexOf(name);
-      if (open != -1) _containers.removeRange(open, _containers.length);
+      if (open != -1) {
+        _containers.removeRange(open, _containers.length);
+        _checks.removeRange(open, _checks.length);
+      }
     }
     final index = _inline.lastIndexWhere((f) => f.tag == name);
     if (index != -1) _inline.removeRange(index, _inline.length);
@@ -1042,21 +1062,67 @@ class _DocumentBuilder {
     _runs.clear();
   }
 
+  /// Whether a `<ul>` or `<li>` marks a checklist (TipTap's `data-type`,
+  /// GitHub's `task-list` classes, Quill's `data-checked` on the list),
+  /// and if it says so, whether it is ticked.
+  static ({bool? checked})? _checkOf(
+    String name,
+    Map<String, String> attributes,
+  ) {
+    if (name != 'ul' && name != 'li') return null;
+    final checked = switch (attributes['data-checked']) {
+      'true' => true,
+      'false' => false,
+      _ => null,
+    };
+    final type = attributes['data-type']?.toLowerCase();
+    final classes = (attributes['class'] ?? '').split(RegExp(r'\s+'));
+    final isCheck =
+        checked != null ||
+        type == 'tasklist' ||
+        type == 'taskitem' ||
+        classes.contains('contains-task-list') ||
+        classes.contains('task-list') ||
+        classes.contains('task-list-item') ||
+        classes.contains('checklist');
+    return isCheck ? (checked: checked) : null;
+  }
+
+  /// `<input type="checkbox">` at the start of a list item makes it a
+  /// checklist item, ticked if the box is.
+  void _checkbox(Map<String, String> attributes) {
+    if (attributes['type']?.toLowerCase() != 'checkbox') return;
+    if (_runs.any((r) => r.text.trim().isNotEmpty)) return;
+    final item = _containers.lastIndexOf('li');
+    if (item == -1 || item < _containers.lastIndexOf('ul')) return;
+    _checks[item] = (checked: attributes.containsKey('checked'));
+  }
+
   /// The format implied by the open containers: list item (nesting = number
   /// of open lists − 1) wins over heading, then code, then quote.
   BlockFormat _currentFormat() {
-    final containers = _inCell
-        ? _containers.skip(_tables.last.cellContainerBase).toList()
-        : _containers;
+    final base = _inCell ? _tables.last.cellContainerBase : 0;
+    final containers = _containers.sublist(base);
+    final checks = _checks.sublist(base);
     final lists = containers.where((c) => c == 'ul' || c == 'ol').toList();
     if (lists.isNotEmpty) {
+      final indent = (lists.length - 1).clamp(0, BlockFormat.maxIndent);
+      final list = containers.lastIndexOf(lists.last);
+      final item = containers.lastIndexOf('li');
+      final itemCheck = item > list ? checks[item] : null;
+      final listCheck = checks[list];
+      if (lists.last == 'ul' && (itemCheck != null || listCheck != null)) {
+        return BlockFormat(
+          BlockType.checkList,
+          indent,
+          BlockAlignment.left,
+          itemCheck?.checked ?? listCheck?.checked ?? false,
+        );
+      }
       final type = lists.last == 'ol'
           ? BlockType.numberedList
           : BlockType.bulletList;
-      return BlockFormat(
-        type,
-        (lists.length - 1).clamp(0, BlockFormat.maxIndent),
-      );
+      return BlockFormat(type, indent);
     }
     for (final container in containers.reversed) {
       switch (container) {

@@ -13,6 +13,7 @@ import 'package:flutter/widgets.dart';
 
 import 'blocks/block_box.dart';
 import 'blocks/block_frame.dart';
+import 'blocks/divider_block_view.dart';
 import 'blocks/float_group.dart';
 import 'blocks/image_block_view.dart';
 import 'blocks/paragraph_block_view.dart';
@@ -823,7 +824,8 @@ class _PureEditorState extends State<PureEditor>
       _editor.deleteForward();
     } else if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
-      _editor.insertNewline();
+      // Cmd/Ctrl+Enter ticks the checklist items at the caret.
+      if (!primary || !_editor.toggleChecked()) _editor.insertNewline();
     } else if (!_arrowKey(key, shift)) {
       return KeyEventResult.ignored;
     }
@@ -1551,12 +1553,55 @@ class _PureEditorState extends State<PureEditor>
         return;
       }
     }
+    if (_toggleCheckboxAt(event.position)) {
+      _dragAnchor = null;
+      return;
+    }
     final line = _tableLineAt(event.position);
     if (line != null) {
       _pressLine(line, extend: HardwareKeyboard.instance.isShiftPressed);
       return;
     }
     _press(event.position, event.timeStamp);
+  }
+
+  // ---------------------------------------------------------------------
+  // Checklist boxes: a click or tap ticks the item, without moving the
+  // caret (not while read-only).
+
+  bool _overCheckbox = false;
+
+  /// The checklist item whose box is drawn under [global], if any.
+  String? _checkboxAt(Offset global) {
+    for (final block in _editor.document.leaves) {
+      if (block is! ParagraphBlock || block.type != BlockType.checkList) {
+        continue;
+      }
+      final box = _renderFor(block.id);
+      if (box == null || !box.attached) continue;
+      final local = box.globalToLocal(global);
+      // The box sits in the marker column, left of the text, beside its
+      // first line.
+      final firstLine = box.caretRect(0);
+      if (local.dx >= -widget.styles.listMarkerWidth &&
+          local.dx < 0 &&
+          local.dy >= firstLine.top - 2 &&
+          local.dy <= firstLine.bottom + 2) {
+        return block.id;
+      }
+    }
+    return null;
+  }
+
+  /// Ticks or unticks the item whose box is under [global]; returns
+  /// whether there was one.
+  bool _toggleCheckboxAt(Offset global) {
+    if (_readOnly) return false;
+    final id = _checkboxAt(global);
+    if (id == null) return false;
+    _hideMenu();
+    _editor.toggleChecked(id);
+    return true;
   }
 
   // ---------------------------------------------------------------------
@@ -1609,12 +1654,17 @@ class _PureEditorState extends State<PureEditor>
   void _onHover(PointerHoverEvent event) {
     _hoverPosition = event.position;
     _updateLinkCursor();
+    final overCheckbox = !_readOnly && _checkboxAt(event.position) != null;
+    if (overCheckbox != _overCheckbox) {
+      setState(() => _overCheckbox = overCheckbox);
+    }
     _setLineHover(_tableLineAt(event.position));
   }
 
   void _onExit(PointerExitEvent event) {
     _hoverPosition = null;
     _updateLinkCursor();
+    if (_overCheckbox) setState(() => _overCheckbox = false);
     _setLineHover(null);
   }
 
@@ -1665,6 +1715,7 @@ class _PureEditorState extends State<PureEditor>
         return;
       }
     }
+    if (_toggleCheckboxAt(details.globalPosition)) return;
     final line = _tableLineAt(details.globalPosition);
     if (line != null) {
       _hideMenu();
@@ -2670,7 +2721,7 @@ class _PureEditorState extends State<PureEditor>
             ? SystemMouseCursors.resizeDown
             : _dropTarget != null
             ? (_dropCopies ? SystemMouseCursors.copy : SystemMouseCursors.move)
-            : _overLink
+            : _overLink || _overCheckbox
             ? SystemMouseCursors.click
             : SystemMouseCursors.text,
         onHover: _onHover,
@@ -2851,6 +2902,28 @@ class _PureEditorState extends State<PureEditor>
             child: picture,
           ),
         );
+      case DividerBlock():
+        final fontSize = look.style.fontSize ?? 14;
+        return Padding(
+          padding: EdgeInsets.only(bottom: bottom),
+          child: DividerBlockView(
+            key: _keyFor(block.id),
+            height: MediaQuery.textScalerOf(context).scale(fontSize * 1.5),
+            color: widget.styles.dividerColor,
+            thickness: widget.styles.dividerThickness,
+            caretColor: look.caretColor,
+            selectionColor: look.selectionColor,
+            highlighted:
+                inSelection &&
+                (i > selected.first || start.offset == 0) &&
+                (i < selected.last || end.offset == 1),
+            caretOffset: block.id == look.caret.blockId
+                ? look.caret.offset
+                : null,
+            showCaret: look.showCaret,
+            handleLinks: _handleLinksFor(block.id),
+          ),
+        );
       case TableBlock():
         return Padding(
           padding: EdgeInsets.only(bottom: bottom),
@@ -2876,7 +2949,11 @@ class _PureEditorState extends State<PureEditor>
         final sameAsNext = next is ParagraphBlock && next.type == type;
         final sameAsPrevious =
             previous is ParagraphBlock && previous.type == type;
-        final textStyle = widget.styles.blockStyle(type, look.style);
+        var textStyle = widget.styles.blockStyle(type, look.style);
+        final checkedStyle = widget.styles.checkedItemStyle;
+        if (format.checked && checkedStyle != null) {
+          textStyle = textStyle.merge(checkedStyle);
+        }
         final gap = next == null
             ? 0.0
             : grouped && sameAsNext

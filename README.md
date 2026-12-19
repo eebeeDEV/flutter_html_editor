@@ -227,6 +227,17 @@ to it.
     class above the editor: extend `PureEditorStringsEn` to change a few
     texts, or implement `PureEditorStrings` for a whole language (the compiler
     lists what's missing). The demo has a language menu.
+26. ✅ Checklists and horizontal lines: a checklist item has a box that
+    a click or tap ticks (not while read-only), or Cmd/Ctrl+Enter at the
+    caret; ticked items are greyed and struck through
+    (`PureEditorStyles.checkedItemStyle`). Toolbar buttons for both;
+    typing `[] ` or `[x] ` (or `- [ ] `) starts a checklist, and `---`
+    then Enter makes a line, as in Word. HTML writes TipTap-style
+    `data-type="taskList"` lists with real checkboxes and reads TipTap,
+    GitHub, Quill and plain `<input type="checkbox">` lists; Markdown
+    reads and writes `- [ ]` / `- [x]` and `---`. Lines are `<hr>`, take
+    the caret before or after them like pictures, and are styled with
+    `dividerColor` and `dividerThickness`.
 
 ## Known gaps
 

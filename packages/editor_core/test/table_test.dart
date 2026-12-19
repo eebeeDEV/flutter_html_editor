@@ -59,6 +59,7 @@ String cellShape(Editor e, int row, int column, [String id = 't']) => e.document
       (b) => switch (b) {
         ParagraphBlock() => b.text,
         ImageBlock() => '[img]',
+        DividerBlock() => '---',
         TableBlock() => '<table>',
       },
     )
@@ -71,6 +72,7 @@ String shape(Editor e) => e.document.blocks
       (b) => switch (b) {
         ParagraphBlock() => b.text,
         ImageBlock() => '[${b.id}]',
+        DividerBlock() => '---',
         TableBlock() =>
           '<${b.rows.map((r) => r.map((c) => c.text).join(',')).join('/')}>',
       },
@@ -538,6 +540,7 @@ void main() {
               '${b.headerRow ? 'H' : ''}<${b.rows.map((r) => r.map((c) => c.text).join(',')).join('/')}>',
             ParagraphBlock() => b.text,
             ImageBlock() => '[img]',
+            DividerBlock() => '---',
           },
         )
         .join(' | ');

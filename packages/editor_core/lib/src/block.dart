@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'inline_text.dart';
 
 /// A top-level unit of a [Document]: a paragraph (heading, list item, ...),
-/// an image or a table.
+/// an image, a table or a horizontal line.
 ///
 /// Blocks are immutable. Every block has an [id] that is unique within its
 /// document and stays stable across edits, so positions, selections and
@@ -14,8 +14,8 @@ sealed class Block {
   final String id;
 
   /// Number of caret steps inside the block. Positions in the block go from
-  /// 0 to [length]: for text, UTF-16 offsets; for an image or a table
-  /// (length 1), 0 is just before it and 1 just after it.
+  /// 0 to [length]: for text, UTF-16 offsets; for an image, a table or a
+  /// line (length 1), 0 is just before it and 1 just after it.
   int get length;
 }
 
@@ -27,18 +27,24 @@ enum BlockType {
   heading3,
   bulletList,
   numberedList,
+
+  /// A to-do item with a checkbox; whether it is ticked is
+  /// [BlockFormat.checked].
+  checkList,
   quote,
   codeBlock,
 
   /// A picture's caption: the line under an image, `<figcaption>` in HTML.
   caption;
 
-  bool get isList => this == bulletList || this == numberedList;
+  bool get isList =>
+      this == bulletList || this == numberedList || this == checkList;
   bool get isHeading =>
       this == heading1 || this == heading2 || this == heading3;
 }
 
-/// A text block's type and list nesting level.
+/// A text block's type, list nesting level, alignment and, for a
+/// checklist item, whether it is ticked.
 ///
 /// Lists are flat, like in most editors' internal models: each list item is
 /// its own block, and nesting is just [indent]. That keeps every edit (split,
@@ -49,7 +55,8 @@ final class BlockFormat {
     this.type, [
     this.indent = 0,
     this.alignment = BlockAlignment.left,
-  ]);
+    this.checked = false,
+  ]) : assert(!checked || type == BlockType.checkList);
 
   static const paragraph = BlockFormat(BlockType.paragraph);
 
@@ -64,31 +71,42 @@ final class BlockFormat {
   /// How the block's lines sit horizontally.
   final BlockAlignment alignment;
 
+  /// Whether a checklist item is ticked. Always false for other types.
+  final bool checked;
+
   /// A copy with the given parts replaced. Changing the type keeps the
-  /// alignment, so a centered paragraph stays centered as a heading.
+  /// alignment, so a centered paragraph stays centered as a heading; a
+  /// type other than a checklist item is never [checked].
   BlockFormat copyWith({
     BlockType? type,
     int? indent,
     BlockAlignment? alignment,
-  }) => BlockFormat(
-    type ?? this.type,
-    indent ?? this.indent,
-    alignment ?? this.alignment,
-  );
+    bool? checked,
+  }) {
+    final newType = type ?? this.type;
+    return BlockFormat(
+      newType,
+      indent ?? this.indent,
+      alignment ?? this.alignment,
+      newType == BlockType.checkList && (checked ?? this.checked),
+    );
+  }
 
   @override
   bool operator ==(Object other) =>
       other is BlockFormat &&
       other.type == type &&
       other.indent == indent &&
-      other.alignment == alignment;
+      other.alignment == alignment &&
+      other.checked == checked;
 
   @override
-  int get hashCode => Object.hash(type, indent, alignment);
+  int get hashCode => Object.hash(type, indent, alignment, checked);
 
   @override
   String toString() {
-    final base = indent == 0 ? type.name : '${type.name}[$indent]';
+    var base = indent == 0 ? type.name : '${type.name}[$indent]';
+    if (checked) base = '$base checked';
     return alignment == BlockAlignment.left ? base : '$base ${alignment.name}';
   }
 }
@@ -113,6 +131,9 @@ final class ParagraphBlock extends Block {
 
   BlockType get type => format.type;
   int get indent => format.indent;
+
+  /// Whether this is a ticked checklist item.
+  bool get checked => format.checked;
 
   /// Plain text without formatting.
   String get text => content.text;
@@ -142,6 +163,26 @@ final class ParagraphBlock extends Block {
   String toString() => format == BlockFormat.paragraph
       ? 'ParagraphBlock($id, $content)'
       : 'ParagraphBlock($id, $format, $content)';
+}
+
+/// A horizontal line between blocks (`<hr>` in HTML, `---` in Markdown).
+///
+/// Like an image, the caret can be just before it (offset 0) or just
+/// after it (offset 1); selecting 0..1 selects the line.
+final class DividerBlock extends Block {
+  const DividerBlock({required super.id});
+
+  @override
+  int get length => 1;
+
+  @override
+  bool operator ==(Object other) => other is DividerBlock && other.id == id;
+
+  @override
+  int get hashCode => Object.hash(DividerBlock, id);
+
+  @override
+  String toString() => 'DividerBlock($id)';
 }
 
 /// Where an [ImageBlock] sits horizontally. [floatLeft] and [floatRight]
@@ -307,7 +348,7 @@ final class TableBlockCell {
         (b) => switch (b) {
           ParagraphBlock() => b.text,
           ImageBlock() => b.alt,
-          TableBlock() => '',
+          TableBlock() || DividerBlock() => '',
         },
       )
       .join('\n');

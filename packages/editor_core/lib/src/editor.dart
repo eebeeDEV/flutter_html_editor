@@ -37,8 +37,10 @@ class Editor {
   final UndoHistory _history;
   final DateTime Function() _clock;
 
-  /// Whether typing "# ", "- ", "1. ", "> " ... at the start of a paragraph
-  /// turns it into a heading, list item or quote.
+  /// Whether typing "# ", "- ", "1. ", "> ", "[] " ... at the start of a
+  /// paragraph turns it into a heading, list item, quote or checklist item;
+  /// and whether Enter after "---" alone on a line makes a horizontal line
+  /// (as in Word).
   final bool markdownShortcuts;
   final List<void Function()> _listeners = [];
   int _nextId = 1;
@@ -401,7 +403,7 @@ class Editor {
           }
           end = caret;
           joinCaretParagraph = false;
-        case ImageBlock() || TableBlock():
+        case ImageBlock() || TableBlock() || DividerBlock():
           final paragraph = tx.document.paragraph(caret.blockId);
           if (caret.offset > 0) caret = tx.split(caret, paragraph.format);
           // The image or table goes just before the caret's paragraph.
@@ -451,6 +453,7 @@ class Editor {
       format: block.format,
     ),
     ImageBlock() => block.copyWith(id: _newBlockId()),
+    DividerBlock() => DividerBlock(id: _newBlockId()),
     TableBlock() => TableBlock(
       id: _newBlockId(),
       headerRow: block.headerRow,
@@ -547,6 +550,10 @@ class Editor {
   }) => insertContent([
     ImageBlock(id: 'new', src: src, alt: alt, width: width, align: align),
   ]);
+
+  /// Inserts a horizontal line at the caret (replacing the selection);
+  /// mid-text it splits the paragraph. The caret ends up just after it.
+  void insertDivider() => insertContent([const DividerBlock(id: 'new')]);
 
   /// The image, if the selection is exactly one image.
   ImageBlock? get selectedImage {
@@ -1115,6 +1122,7 @@ class Editor {
       return true;
     }
     final block = current;
+    if (_dividerShortcut(block)) return true;
     if (block.content.isNotEmpty) return false;
     final format = block.format;
     final BlockFormat target;
@@ -1137,6 +1145,8 @@ class Editor {
 
   BlockFormat? _formatAfterSplit(_TransactionBuilder tx, DocPosition at) {
     final block = tx.document.paragraph(at.blockId);
+    // The next to-do starts unticked.
+    if (block.checked) return block.format.copyWith(checked: false);
     if (at.offset != block.length) return null;
     // After a caption, a plain paragraph (not aligned like the picture).
     if (block.type == BlockType.caption) return BlockFormat.paragraph;
@@ -1154,17 +1164,28 @@ class Editor {
     '1. ': BlockFormat(BlockType.numberedList),
     '> ': BlockFormat(BlockType.quote),
     '``` ': BlockFormat(BlockType.codeBlock),
+    '[] ': BlockFormat(BlockType.checkList),
+    '[ ] ': BlockFormat(BlockType.checkList),
+    '[x] ': BlockFormat(BlockType.checkList, 0, BlockAlignment.left, true),
+    '[X] ': BlockFormat(BlockType.checkList, 0, BlockAlignment.left, true),
   };
 
   /// After a space was typed: "# " at the start of a paragraph becomes a
   /// heading, etc. A separate undo step, so undo brings back the "# ".
+  /// In a bullet list, "[ ] " makes the item a checklist item (so
+  /// "- [ ] " works as in Markdown), keeping its nesting.
   void _applyMarkdownShortcut() {
     final caret = _selection.extent;
     final block = _document.paragraph(caret.blockId);
-    if (block.type != BlockType.paragraph) return;
     final prefix = block.text.substring(0, caret.offset);
-    final format = _markdownPrefixes[prefix];
+    var format = _markdownPrefixes[prefix];
     if (format == null) return;
+    if (block.type == BlockType.bulletList &&
+        format.type == BlockType.checkList) {
+      format = format.copyWith(indent: block.indent);
+    } else if (block.type != BlockType.paragraph) {
+      return;
+    }
     final tx = _TransactionBuilder(this);
     tx.add(DeleteText(block.id, 0, block.content.slice(0, caret.offset)));
     tx.add(
@@ -1175,6 +1196,30 @@ class Editor {
       ),
     );
     tx.commit(DocSelection.collapsed(DocPosition(block.id, 0)), EditKind.other);
+  }
+
+  /// Enter after "---" alone in a paragraph: the "---" becomes a
+  /// horizontal line, and the caret goes on in the (now empty) paragraph
+  /// below it. Undo brings back the "---". Returns whether it did.
+  bool _dividerShortcut(ParagraphBlock block) {
+    final caret = _selection.extent;
+    if (!markdownShortcuts ||
+        block.type != BlockType.paragraph ||
+        block.text != '---' ||
+        caret.offset != 3) {
+      return false;
+    }
+    final tx = _TransactionBuilder(this);
+    tx.add(DeleteText(block.id, 0, block.content));
+    tx.add(
+      InsertBlock(
+        _document.indexInParent(block.id),
+        DividerBlock(id: _newBlockId()),
+        cellId: _document.parentOf(block.id),
+      ),
+    );
+    tx.commit(DocSelection.collapsed(DocPosition(block.id, 0)), EditKind.other);
+    return true;
   }
 
   /// Backspace: deletes the selection, or the character before the caret.
@@ -1229,7 +1274,7 @@ class Editor {
           DocSelection.collapsed(DocPosition(previous.id, previous.length)),
           EditKind.other,
         );
-      case ImageBlock() || TableBlock():
+      case ImageBlock() || TableBlock() || DividerBlock():
         if (block.content.isEmpty) {
           // An empty line after an image or table: remove the line.
           tx.add(
@@ -1368,7 +1413,7 @@ class Editor {
     if (index < 0 || index >= siblings.length) return;
     final neighbour = siblings[index];
     switch (neighbour) {
-      case ImageBlock() || TableBlock():
+      case ImageBlock() || TableBlock() || DividerBlock():
         selectBlock(neighbour.id);
       case ParagraphBlock() when neighbour.content.isEmpty:
         final tx = _TransactionBuilder(this);
@@ -1419,7 +1464,7 @@ class Editor {
       case ParagraphBlock():
         tx.add(MergeBlocks(block.id, next.id, block.length, next.format));
         tx.commit(DocSelection.collapsed(caret), EditKind.other);
-      case ImageBlock() || TableBlock():
+      case ImageBlock() || TableBlock() || DividerBlock():
         if (block.content.isEmpty && block.type == BlockType.paragraph) {
           // An empty line before an image or table: remove the line.
           tx.add(
@@ -1493,6 +1538,32 @@ class Editor {
       }
     }
     tx.commit(_selection, EditKind.other);
+  }
+
+  /// Ticks or unticks checklist item [blockId], or with no id every
+  /// selected checklist item: all are ticked unless they all already are.
+  /// Returns whether there was an item to change.
+  bool toggleChecked([String? blockId]) {
+    final items = blockId == null
+        ? selectedBlocks.where((b) => b.type == BlockType.checkList).toList()
+        : [_document.paragraph(blockId)];
+    if (items.isEmpty || items.any((b) => b.type != BlockType.checkList)) {
+      return false;
+    }
+    final checked = !items.every((b) => b.checked);
+    final tx = _TransactionBuilder(this);
+    for (final block in items) {
+      if (block.checked == checked) continue;
+      tx.add(
+        SetBlockFormat(
+          block.id,
+          block.format,
+          block.format.copyWith(checked: checked),
+        ),
+      );
+    }
+    tx.commit(_selection, EditKind.other);
+    return true;
   }
 
   /// The alignment shared by every selected text block, or null when they
@@ -1971,7 +2042,7 @@ class Editor {
     final clamped = offset.clamp(0, block.length);
     return DocPosition(block.id, switch (block) {
       ParagraphBlock() => snapToCharBoundary(block.text, clamped),
-      ImageBlock() || TableBlock() => clamped,
+      ImageBlock() || TableBlock() || DividerBlock() => clamped,
     });
   }
 
@@ -1989,7 +2060,7 @@ class Editor {
         ),
         // From after a table into its last cell.
         TableBlock() => _endOf(block.cells.last.blocks.last),
-        ImageBlock() => p.copyWith(offset: 0),
+        ImageBlock() || DividerBlock() => p.copyWith(offset: 0),
       };
     }
     final k = _document.indexInParent(p.blockId);
@@ -2013,7 +2084,7 @@ class Editor {
         ),
         // From before a table into its first cell.
         TableBlock() => DocPosition(block.cells.first.blocks.first.id, 0),
-        ImageBlock() => p.copyWith(offset: 1),
+        ImageBlock() || DividerBlock() => p.copyWith(offset: 1),
       };
     }
     final siblings = _document.siblingsOf(p.blockId);

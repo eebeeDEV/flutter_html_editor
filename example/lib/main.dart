@@ -63,12 +63,15 @@ at the start of a line, or use the toolbar:</p>
   <li>Enter on an empty item leaves the list</li>
 </ul>
 <ol><li>Numbered</li><li>lists</li></ol>
+<ul data-type="taskList"><li data-checked="true">Checklists: click a box to tick it</li><li data-checked="false">or press Cmd/Ctrl+Enter; type [] to start one</li></ul>
 <blockquote><p>A quote can span several lines.</p><p>Like this.</p></blockquote>
 <pre><code>// code blocks keep spacing
 if (ready) {
   ship();
 }</code></pre>
 <p>Emoji and flags such as 👩‍💻 🇳🇱 👍🏽 and accented letters count as one character for the arrow keys and Backspace.</p>
+<p>Type --- and press Enter for a horizontal line:</p>
+<hr>
 <h2>Colours and alignment</h2>
 <p>Text can be <span style="color: #c62828">red</span>, <span style="color: #1565c0">blue</span> or <span style="background-color: #fff59d">highlighted</span>, with the two buttons after inline code.</p>
 <p style="text-align: center">This line is centered (Cmd/Ctrl+Shift+E).</p>

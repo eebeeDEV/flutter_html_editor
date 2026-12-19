@@ -501,7 +501,22 @@ void _render(
       out.write(ordered && start != 1 ? '<ol start="$start">\n' : '<$tag>\n');
       for (final item in items) {
         out.write('<li>');
-        for (final (k, child) in item.indexed) {
+        // A GitHub task list item: "- [ ] text" or "- [x] text".
+        var children = item;
+        if (item.firstOrNull case _Paragraph(:final text) when !ordered) {
+          final task = RegExp(r'^\[([ xX])\](?:[ \t]+|$)').firstMatch(text);
+          if (task != null) {
+            final checked = task[1] != ' ';
+            out.write(
+              '<input type="checkbox" disabled${checked ? ' checked' : ''}> ',
+            );
+            final rest = text.substring(task.end);
+            // An empty item still makes a line (an empty checklist item).
+            if (rest.isEmpty) out.write('<br>');
+            children = [if (rest.isNotEmpty) _Paragraph(rest), ...item.skip(1)];
+          }
+        }
+        for (final (k, child) in children.indexed) {
           // In a tight list the text needs no <p>, but a second
           // paragraph gets a line of its own.
           if (k > 0 && block.tight && child is _Paragraph) out.write('<br>');

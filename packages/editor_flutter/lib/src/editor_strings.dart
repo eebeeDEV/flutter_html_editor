@@ -82,6 +82,8 @@ abstract class PureEditorStrings {
   String get bulletedList;
   String get numberedList;
   String get quote;
+  String get checklist;
+  String get horizontalLine;
   String get decreaseIndent;
   String get increaseIndent;
   String get link;
@@ -246,6 +248,10 @@ class PureEditorStringsEn extends PureEditorStrings {
   String get numberedList => 'Numbered list';
   @override
   String get quote => 'Quote';
+  @override
+  String get checklist => 'Checklist';
+  @override
+  String get horizontalLine => 'Horizontal line';
   @override
   String get decreaseIndent => 'Decrease indent';
   @override

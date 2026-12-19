@@ -8,7 +8,11 @@ import 'sanitize.dart';
 /// Blocks: `<p>`, `<h1>`–`<h3>`, `<blockquote>` (consecutive quote lines
 /// share one), `<pre><code>` (consecutive code lines share one),
 /// `<ul>`/`<ol>` rebuilt with proper nesting from the flat list items (a
-/// nested list goes inside the previous `<li>`), `<img>` and `<table>`.
+/// nested list goes inside the previous `<li>`), `<img>`, `<table>` and
+/// `<hr>`. Checklists are `<ul data-type="taskList">` with
+/// `<li data-type="taskItem" data-checked="…">` items (the attributes
+/// TipTap uses), each starting with a disabled checkbox so browsers show
+/// it.
 ///
 /// Blocks that are not left-aligned get `style="text-align: …"` (code
 /// blocks stay left-aligned).
@@ -74,6 +78,10 @@ void _writeBlocks(StringBuffer out, List<Block> blocks) {
         closeGroup();
         closeLists(0);
         _writeTable(out, block);
+      case DividerBlock():
+        closeGroup();
+        closeLists(0);
+        out.write('<hr>\n');
       case ParagraphBlock(:final type, :final indent, :final content):
         if (type != group) closeGroup();
         if (!type.isList) closeLists(0);
@@ -112,10 +120,12 @@ void _writeBlocks(StringBuffer out, List<Block> blocks) {
                 ),
               ),
             );
-          case BlockType.bulletList || BlockType.numberedList:
-            final tag = type == BlockType.bulletList ? 'ul' : 'ol';
+          case BlockType.bulletList ||
+              BlockType.numberedList ||
+              BlockType.checkList:
+            final tag = type == BlockType.numberedList ? 'ol' : 'ul';
             closeLists(indent + 1);
-            if (lists.length == indent + 1 && lists.last.tag != tag) {
+            if (lists.length == indent + 1 && lists.last.type != type) {
               closeLists(indent);
             }
             if (lists.length == indent + 1 && lists.last.itemOpen) {
@@ -128,10 +138,23 @@ void _writeBlocks(StringBuffer out, List<Block> blocks) {
                 out.write('<li>');
                 lists.last.itemOpen = true;
               }
-              out.write('<$tag>');
-              lists.add(_OpenList(tag));
+              out.write(
+                type == BlockType.checkList
+                    ? '<ul data-type="taskList" style="list-style-type: none">'
+                    : '<$tag>',
+              );
+              lists.add(_OpenList(tag, type));
             }
-            out.write('<li$align>${_inline(content)}');
+            if (type == BlockType.checkList) {
+              final checked = block.checked;
+              out.write(
+                '<li data-type="taskItem" data-checked="$checked"$align>'
+                '<input type="checkbox" disabled${checked ? ' checked' : ''}> '
+                '${_inline(content)}',
+              );
+            } else {
+              out.write('<li$align>${_inline(content)}');
+            }
             lists.last.itemOpen = true;
         }
     }
@@ -146,8 +169,9 @@ String _alignStyle(BlockAlignment alignment) => alignment == BlockAlignment.left
     : ' style="text-align: ${alignment.name}"';
 
 class _OpenList {
-  _OpenList(this.tag);
+  _OpenList(this.tag, this.type);
   final String tag;
+  final BlockType type;
   bool itemOpen = false;
 }
 
