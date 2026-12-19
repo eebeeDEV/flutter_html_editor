@@ -13,10 +13,10 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  editor_core:
-    path: ../packages/editor_core
-  editor_flutter:
-    path: ../packages/editor_flutter
+  pure_editor_core:
+    path: ../packages/pure_editor_core
+  pure_editor:
+    path: ../packages/pure_editor
   url_launcher: ^6.3.3
   file_selector: ^1.1.0
 

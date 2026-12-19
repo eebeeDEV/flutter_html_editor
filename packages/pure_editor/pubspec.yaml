@@ -1,0 +1,49 @@
+name: pure_editor
+description: A rich-text editor widget for Flutter that reads and writes HTML and Markdown, written in pure Dart with no web view.
+version: 0.1.0
+repository: https://github.com/eebeeDEV/flutter_html_editor/tree/main/packages/pure_editor
+issue_tracker: https://github.com/eebeeDEV/flutter_html_editor/issues
+topics:
+  - rich-text
+  - text-editor
+  - html
+  - markdown
+  - wysiwyg
+publish_to: none
+
+environment:
+  sdk: ^3.12.0
+  flutter: ">=3.44.0"
+
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+  pure_editor_core:
+    path: ../pure_editor_core
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  # Flutter's own Dutch texts (Cut, Copy, ...) for the translation tests.
+  flutter_localizations:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+# Native code for RichClipboard (HTML on the clipboard) and for files
+# dropped on the app (macOS, Windows). The browser's clipboard and drops,
+# and Windows' clipboard, are reached from Dart; Linux falls back to plain
+# text and takes no drops.
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: dev.htmleditor.pure_editor
+        pluginClass: PureEditorPlugin
+      ios:
+        pluginClass: PureEditorPlugin
+      macos:
+        pluginClass: PureEditorPlugin
+      windows:
+        pluginClass: PureEditorPluginCApi

@@ -3,8 +3,8 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
-  editor_flutter
   file_selector_windows
+  pure_editor
   url_launcher_windows
 )
 

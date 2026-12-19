@@ -11,7 +11,7 @@ const _flutterPreamble = '''
 // ignore_for_file: unused_element, unused_local_variable, unused_import
 import 'dart:typed_data';
 
-import 'package:editor_flutter/editor_flutter.dart';
+import 'package:pure_editor/pure_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
@@ -37,7 +37,7 @@ class NoteEditor extends StatelessWidget {
 
 const _corePreamble = '''
 // ignore_for_file: unused_element, unused_local_variable, unused_import
-import 'package:editor_core/editor_core.dart';
+import 'package:pure_editor_core/pure_editor_core.dart';
 ''';
 
 void main() {
@@ -48,8 +48,8 @@ void main() {
 
   var count = 0;
   for (final (package, preamble) in [
-    ('editor_flutter', _flutterPreamble),
-    ('editor_core', _corePreamble),
+    ('pure_editor', _flutterPreamble),
+    ('pure_editor_core', _corePreamble),
   ]) {
     final readme = File('${root.path}/packages/$package/README.md');
     final blocks = RegExp(
@@ -60,7 +60,7 @@ void main() {
     for (final block in blocks) {
       final code = block.group(1)!;
       final given = StringBuffer(preamble);
-      if (package == 'editor_flutter') {
+      if (package == 'pure_editor') {
         if (!RegExp(r'^final controller\b', multiLine: true).hasMatch(code)) {
           given.write(_givenController);
         }
