@@ -256,9 +256,12 @@ class _ImageBlockViewState extends State<ImageBlockView> {
               onPointerUp: _endResize,
               onPointerCancel: _endResize,
               // A larger invisible area around the small square, so it is
-              // easy to grab.
+              // easy to grab: a finger's width on phones and tablets.
               child: Padding(
-                padding: const EdgeInsets.all(5),
+                padding: EdgeInsets.all(switch (defaultTargetPlatform) {
+                  TargetPlatform.iOS || TargetPlatform.android => 15,
+                  _ => 5,
+                }),
                 child: Container(
                   key: const ValueKey('image-resize-handle'),
                   width: 14,
