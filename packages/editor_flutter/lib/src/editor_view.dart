@@ -2512,6 +2512,12 @@ class _EditorViewState extends State<EditorView>
   Document? _itemsDocument;
   List<(int, int)> _itemsCache = const [];
 
+  /// The pictures the text flows around, as of the last [_items].
+  Set<String> _floating = const {};
+
+  /// Each item's index in [_items], by its first block's id.
+  Map<String, int> _itemIndex = const {};
+
   /// The list's items, as ranges of top-level block indices: one block
   /// each, but a picture the text flows around comes with its caption and
   /// the text blocks after it.
@@ -2535,6 +2541,24 @@ class _EditorViewState extends State<EditorView>
       items.add((i, end));
       i = end;
     }
+    // A picture that starts or stops floating gets a new view rather than
+    // moving its old one into or out of the group: the list builds its
+    // items during layout, and a view moved then can't re-attach the
+    // image bar's overlay (an assertion, and a red screen).
+    final floating = {
+      for (final block in blocks)
+        if (block is ImageBlock && block.align.isFloat) block.id,
+    };
+    for (final id in floating.difference(_floating)) {
+      _blockKeys.remove(id);
+    }
+    for (final id in _floating.difference(floating)) {
+      _blockKeys.remove(id);
+    }
+    _floating = floating;
+    _itemIndex = {
+      for (var i = 0; i < items.length; i++) blocks[items[i].$1].id: i,
+    };
     _itemsDocument = document;
     return _itemsCache = items;
   }
@@ -2668,12 +2692,20 @@ class _EditorViewState extends State<EditorView>
               controller: _scrollController,
               padding: widget.padding,
               itemCount: _items(document).length,
-              itemBuilder: (context, i) => _itemView(
-                look,
-                document,
-                _items(document)[i],
-                selected: topSelected,
-              ),
+              // Items are keyed by their first block, so when blocks come
+              // or go above one, the list moves its view rather than
+              // building another item's in its place (the view's own
+              // GlobalKey moving it then: in an app that builds the editor
+              // during layout, a picture's image bar can't follow).
+              findChildIndexCallback: (key) =>
+                  key is ValueKey<String> ? _itemIndex[key.value] : null,
+              itemBuilder: (context, i) {
+                final item = _items(document)[i];
+                return KeyedSubtree(
+                  key: ValueKey(document.blocks[item.$1].id),
+                  child: _itemView(look, document, item, selected: topSelected),
+                );
+              },
             ),
           ),
         ),
