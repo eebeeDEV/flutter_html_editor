@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:editor_core/editor_core.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../editor_styles.dart';
@@ -95,7 +96,8 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
   }
 }
 
-class RenderParagraphBlock extends RenderBox with EditorBlockBox {
+class RenderParagraphBlock extends RenderBox
+    with EditorBlockBox, RelayoutWhenSystemFontsChangeMixin {
   RenderParagraphBlock({
     required TextSpan span,
     TextAlign textAlign = TextAlign.left,
@@ -308,6 +310,14 @@ class RenderParagraphBlock extends RenderBox with EditorBlockBox {
   /// Lays the text out across the whole [width] (when it is bounded), so
   /// centered, right-aligned and justified lines use the block's width,
   /// not just that of the longest line.
+  /// Fonts arrived (on the web, the emoji and other fallback fonts load
+  /// after the first layout): lay the text out again.
+  @override
+  void systemFontsDidChange() {
+    super.systemFontsDidChange();
+    _painter.markNeedsLayout();
+  }
+
   void _layoutPainter(double width) =>
       _painter.layout(minWidth: width.isFinite ? width : 0, maxWidth: width);
 

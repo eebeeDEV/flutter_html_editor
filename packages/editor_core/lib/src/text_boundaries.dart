@@ -1,43 +1,8 @@
-/// Character-boundary helpers that never split a surrogate pair, so emoji
-/// and other characters outside the Basic Multilingual Plane are moved over
-/// and deleted as a whole.
-///
-/// Grapheme clusters made of several code points (flags, emoji with skin
-/// tones or ZWJ sequences, letters with combining accents) are not handled
-/// here yet. The Flutter layer can later supply exact boundaries from the
-/// text layout engine.
+/// Word-boundary helpers. Character boundaries (whole emoji, flags,
+/// accented letters) are in `grapheme.dart`.
 library;
 
-int previousCharBoundary(String text, int offset) {
-  if (offset <= 0) return 0;
-  if (offset >= 2 &&
-      _isLowSurrogate(text.codeUnitAt(offset - 1)) &&
-      _isHighSurrogate(text.codeUnitAt(offset - 2))) {
-    return offset - 2;
-  }
-  return offset - 1;
-}
-
-int nextCharBoundary(String text, int offset) {
-  if (offset >= text.length) return text.length;
-  if (offset + 1 < text.length &&
-      _isHighSurrogate(text.codeUnitAt(offset)) &&
-      _isLowSurrogate(text.codeUnitAt(offset + 1))) {
-    return offset + 2;
-  }
-  return offset + 1;
-}
-
-/// Moves [offset] off the middle of a surrogate pair, toward the start.
-int snapToCharBoundary(String text, int offset) {
-  if (offset > 0 &&
-      offset < text.length &&
-      _isLowSurrogate(text.codeUnitAt(offset)) &&
-      _isHighSurrogate(text.codeUnitAt(offset - 1))) {
-    return offset - 1;
-  }
-  return offset;
-}
+import 'grapheme.dart';
 
 final _wordChar = RegExp(r'[\p{L}\p{N}\p{M}_]', unicode: true);
 

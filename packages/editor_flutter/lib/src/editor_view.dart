@@ -333,8 +333,14 @@ class _EditorViewState extends State<EditorView>
           _editor.deleteBackward();
           continue;
         }
+        // A step of a composition: the composing range was open before it
+        // or is open after it (the step that commits the text counts too).
+        bool open(TextRange r) => r.isValid && !r.isCollapsed;
+        final wasComposing = open(_composing);
+        final isComposing = open(delta.composing);
         _composing = delta.composing;
-        _applyDelta(delta);
+        _applyDelta(delta, composing: wasComposing || isComposing);
+        if (wasComposing && !isComposing) _editor.endComposition();
       }
     } catch (error, stack) {
       // The IME and the document disagree (should not happen): resync from
@@ -354,7 +360,7 @@ class _EditorViewState extends State<EditorView>
     _scheduleImeGeometry();
   }
 
-  void _applyDelta(TextEditingDelta delta) {
+  void _applyDelta(TextEditingDelta delta, {bool composing = false}) {
     _hideMenu();
     // A paste through the platform (the browser's, or a phone keyboard's
     // clipboard key) of what this editor copied: paste the copied content,
@@ -399,6 +405,7 @@ class _EditorViewState extends State<EditorView>
           delta.insertionOffset,
           delta.textInserted,
           selectionAfter: _toDocSelection(blockId, delta.selection),
+          composing: composing,
         );
       }
     } else if (delta is TextEditingDeltaDeletion) {
@@ -411,6 +418,7 @@ class _EditorViewState extends State<EditorView>
           delta.deletedRange.end,
           '',
           selectionAfter: _toDocSelection(blockId, delta.selection),
+          composing: composing,
         );
       }
     } else if (delta is TextEditingDeltaReplacement) {
@@ -423,6 +431,7 @@ class _EditorViewState extends State<EditorView>
           delta.replacedRange.end,
           delta.replacementText,
           selectionAfter: _toDocSelection(blockId, delta.selection),
+          composing: composing,
         );
       }
     } else if (delta is TextEditingDeltaNonTextUpdate) {

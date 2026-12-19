@@ -9,6 +9,11 @@ enum EditKind {
   deleteBackward,
   deleteForward,
 
+  /// A step of an input method's composition (Chinese, Japanese, Korean,
+  /// dead-key accents): all steps up to the committed text are one undo
+  /// step, however long the user takes.
+  composing,
+
   /// Never merged with neighbours: newline, paste, formatting, ...
   other,
 }

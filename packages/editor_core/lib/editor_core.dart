@@ -14,5 +14,6 @@ export 'src/html/sanitize.dart';
 export 'src/inline_text.dart';
 export 'src/operation.dart';
 export 'src/position.dart';
+export 'src/grapheme.dart';
 export 'src/text_boundaries.dart';
 export 'src/transaction.dart';

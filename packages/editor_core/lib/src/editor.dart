@@ -6,6 +6,7 @@ import 'html/html_serializer.dart';
 import 'inline_text.dart';
 import 'operation.dart';
 import 'position.dart';
+import 'grapheme.dart';
 import 'text_boundaries.dart';
 import 'transaction.dart';
 
@@ -73,6 +74,11 @@ class Editor {
   /// [Document.normalizeSelection]).
   void setSelection(DocSelection selection) {
     _checkSelection(selection);
+    // Never inside a character (an emoji sequence, an accented letter).
+    selection = DocSelection(
+      base: _snapped(selection.base),
+      extent: _snapped(selection.extent),
+    );
     selection = _document.normalizeSelection(selection);
     if (selection == _selection) return;
     _selection = selection;
@@ -80,6 +86,10 @@ class Editor {
     _history.breakGroup();
     _notify();
   }
+
+  /// The input method committed or cancelled its composition: the next
+  /// edit is a new undo step.
+  void endComposition() => _history.endComposition();
 
   void selectAll() =>
       setSelection(DocSelection(base: _document.start, extent: _document.end));
@@ -1248,12 +1258,16 @@ class Editor {
 
   /// Replaces text inside a single paragraph. Used by the IME integration,
   /// which reports edits as (range, replacement) within the current block.
+  ///
+  /// With [composing], the edit is a step of an input method's composition:
+  /// all such steps are one undo step until [endComposition].
   void replaceText(
     String blockId,
     int start,
     int end,
     String text, {
     DocSelection? selectionAfter,
+    bool composing = false,
   }) {
     final block = _document.paragraph(blockId);
     RangeError.checkValidRange(start, end, block.length);
@@ -1270,7 +1284,9 @@ class Editor {
     final caret = DocSelection.collapsed(
       DocPosition(blockId, start + text.length),
     );
-    final kind = text.isNotEmpty && end == start
+    final kind = composing
+        ? EditKind.composing
+        : text.isNotEmpty && end == start
         ? EditKind.typing
         : text.isEmpty && end - start == 1
         ? EditKind.deleteBackward
@@ -1556,6 +1572,16 @@ class Editor {
         throw ArgumentError('Invalid position $p for $_document.');
       }
     }
+  }
+
+  /// [position] moved to the start of the character it is inside of.
+  DocPosition _snapped(DocPosition position) {
+    final block = _document.blockById(position.blockId);
+    if (block is! ParagraphBlock) return position;
+    final offset = snapToCharBoundary(block.text, position.offset);
+    return offset == position.offset
+        ? position
+        : position.copyWith(offset: offset);
   }
 
   DocSelection _moveExtent(DocPosition target, bool extend) => extend
