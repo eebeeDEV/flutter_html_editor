@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'blocks/image_block_view.dart';
 import 'editor_controller.dart';
+import 'editor_dialog.dart';
 
 /// A picture chosen by the app, e.g. from a file picker: its `src`
 /// (usually a `data:image/...;base64,...` URI, which embeds it in the
@@ -140,91 +141,124 @@ class _ImageDialogState extends State<_ImageDialog> {
     final preview = _previewSrc == null
         ? null
         : widget.imageProvider(_previewSrc!);
-    return AlertDialog(
-      title: Text(widget.initial == null ? 'Insert image' : 'Edit image'),
-      content: SizedBox(
-        width: 400,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (picked == null)
-              TextField(
-                controller: _address,
-                autofocus: true,
-                keyboardType: TextInputType.url,
-                decoration: InputDecoration(
-                  labelText: 'Image address',
-                  hintText: 'https://example.com/picture.png',
-                  errorText: _error,
+    final colors = Theme.of(context).colorScheme;
+    return EditorDialog(
+      title: widget.initial == null ? 'Insert image' : 'Edit image',
+      width: 420,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          EditorField(
+            label: picked == null ? 'Image address' : 'Picture',
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: picked == null
+                      ? TextField(
+                          controller: _address,
+                          autofocus: true,
+                          keyboardType: TextInputType.url,
+                          decoration: InputDecoration(
+                            hintText: 'https://example.com/picture.png',
+                            errorText: _error,
+                          ),
+                          onChanged: (_) => setState(() {
+                            _error = null;
+                            _previewSrc = _addressSrc();
+                          }),
+                          onSubmitted: (_) => _apply(),
+                        )
+                      : InputDecorator(
+                          decoration: InputDecoration(
+                            errorText: _error,
+                            contentPadding: const EdgeInsets.fromLTRB(
+                              10,
+                              2,
+                              2,
+                              2,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.image_outlined,
+                                size: 18,
+                                color: colors.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  picked.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Use an address instead',
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.close, size: 16),
+                                onPressed: () => setState(() {
+                                  _picked = null;
+                                  _previewSrc = _addressSrc();
+                                }),
+                              ),
+                            ],
+                          ),
+                        ),
                 ),
-                onChanged: (_) => setState(() {
-                  _error = null;
-                  _previewSrc = _addressSrc();
-                }),
-                onSubmitted: (_) => _apply(),
-              )
-            else
-              InputDecorator(
-                decoration: InputDecoration(
-                  labelText: 'Picture',
-                  errorText: _error,
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.image_outlined, size: 20),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(picked.name, overflow: TextOverflow.ellipsis),
-                    ),
-                    IconButton(
-                      tooltip: 'Use an address instead',
-                      icon: const Icon(Icons.close, size: 18),
-                      onPressed: () => setState(() {
-                        _picked = null;
-                        _previewSrc = _addressSrc();
-                      }),
-                    ),
-                  ],
-                ),
-              ),
-            if (widget.pickImage != null) ...[
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: _pick,
-                  icon: const Icon(Icons.upload_file),
-                  label: const Text('Choose file…'),
-                ),
-              ),
-            ],
-            const SizedBox(height: 8),
-            TextField(
+                if (widget.pickImage != null) ...[
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: _pick,
+                    icon: const Icon(Icons.upload_file, size: 18),
+                    label: const Text('Choose file…'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          EditorField(
+            label: 'Description (alt text)',
+            child: TextField(
               controller: _alt,
               decoration: const InputDecoration(
-                labelText: 'Description (alt text)',
                 hintText: 'What the picture shows, for screen readers',
               ),
               onSubmitted: (_) => _apply(),
             ),
-            if (preview != null) ...[
-              const SizedBox(height: 16),
-              SizedBox(
-                height: 140,
-                child: Image(
-                  image: preview,
-                  fit: BoxFit.contain,
-                  errorBuilder: (context, error, stack) =>
-                      const Center(child: Text("The picture can't be loaded")),
+          ),
+          if (preview != null) ...[
+            const SizedBox(height: 16),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: colors.outlineVariant),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: SizedBox(
+                  height: 140,
+                  child: Image(
+                    image: preview,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stack) => Center(
+                      child: Text(
+                        "The picture can't be loaded",
+                        style: TextStyle(color: colors.onSurfaceVariant),
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ],
+            ),
           ],
-        ),
+        ],
       ),
       actions: [
-        TextButton(
+        OutlinedButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),

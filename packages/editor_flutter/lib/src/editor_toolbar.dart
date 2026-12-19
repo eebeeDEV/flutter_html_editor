@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'editor_controller.dart';
+import 'editor_dialog.dart';
 import 'image_dialog.dart';
 
 /// Formatting toolbar: undo/redo, block type, font and size, bold, italic,
@@ -1629,10 +1630,10 @@ class _LinkDialogState extends State<_LinkDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.initial == null ? 'Add link' : 'Edit link'),
-    content: SizedBox(
-      width: 360,
+  Widget build(BuildContext context) => EditorDialog(
+    title: widget.initial == null ? 'Add link' : 'Edit link',
+    content: EditorField(
+      label: 'Address',
       child: TextField(
         controller: _text,
         autofocus: true,
@@ -1641,16 +1642,24 @@ class _LinkDialogState extends State<_LinkDialog> {
           hintText: 'https://example.com',
           errorText: _error,
         ),
+        onChanged: (_) {
+          if (_error != null) setState(() => _error = null);
+        },
         onSubmitted: (_) => _apply(),
       ),
     ),
     actions: [
-      if (widget.initial != null)
+      if (widget.initial != null) ...[
         TextButton(
+          style: TextButton.styleFrom(
+            foregroundColor: Theme.of(context).colorScheme.error,
+          ),
           onPressed: () => Navigator.of(context).pop(const _LinkResult(null)),
-          child: const Text('Remove'),
+          child: const Text('Remove link'),
         ),
-      TextButton(
+        const Spacer(),
+      ],
+      OutlinedButton(
         onPressed: () => Navigator.of(context).pop(),
         child: const Text('Cancel'),
       ),
