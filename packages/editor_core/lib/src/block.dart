@@ -364,6 +364,7 @@ final class TableBlock extends Block {
     this.borderWidth = 1,
     this.borderColor = defaultBorderColor,
     this.cornerRadius = 0,
+    this.cellPadding,
   }) : rows = List.unmodifiable(rows.map(List<TableBlockCell>.unmodifiable)),
        columnWidths = columnWidths == null
            ? null
@@ -376,6 +377,10 @@ final class TableBlock extends Block {
     }
     if (!cornerRadius.isFinite || cornerRadius < 0) {
       throw ArgumentError('Corner radius must be 0 or more: $cornerRadius.');
+    }
+    final padding = cellPadding;
+    if (padding != null && (!padding.isFinite || padding < 0)) {
+      throw ArgumentError('Cell padding must be 0 or more: $padding.');
     }
     if (this.rows.any((row) => row.length != this.rows.first.length)) {
       throw ArgumentError('Every table row needs the same number of cells.');
@@ -472,6 +477,11 @@ final class TableBlock extends Block {
   /// How round the table's four outer corners are, in logical pixels;
   /// 0 for square.
   final double cornerRadius;
+
+  /// Space between each cell's lines and its content, in logical pixels,
+  /// on every side; null for the editor's own (see the Flutter package's
+  /// `EditorStyles.tableCellPadding`), and then none is written to HTML.
+  final double? cellPadding;
 
   /// Each column's width in logical pixels, or null for equal columns
   /// across the page.
@@ -598,6 +608,7 @@ final class TableBlock extends Block {
       borderWidth: borderWidth,
       borderColor: borderColor,
       cornerRadius: cornerRadius,
+      cellPadding: cellPadding,
       rows: grid,
       columnWidths: widths == null
           ? null
@@ -677,6 +688,8 @@ final class TableBlock extends Block {
     double? borderWidth,
     int? borderColor,
     double? cornerRadius,
+    double? cellPadding,
+    bool clearCellPadding = false,
   }) => TableBlock(
     id: id ?? this.id,
     rows: rows ?? this.rows,
@@ -684,6 +697,7 @@ final class TableBlock extends Block {
     borderWidth: borderWidth ?? this.borderWidth,
     borderColor: borderColor ?? this.borderColor,
     cornerRadius: cornerRadius ?? this.cornerRadius,
+    cellPadding: clearCellPadding ? null : (cellPadding ?? this.cellPadding),
     columnWidths: clearColumnWidths
         ? null
         : (columnWidths ?? this.columnWidths),
@@ -697,6 +711,7 @@ final class TableBlock extends Block {
         other.borderWidth != borderWidth ||
         other.borderColor != borderColor ||
         other.cornerRadius != cornerRadius ||
+        other.cellPadding != cellPadding ||
         !_doublesEqual(other.columnWidths, columnWidths) ||
         other.rowCount != rowCount ||
         other.columnCount != columnCount) {
@@ -717,6 +732,7 @@ final class TableBlock extends Block {
     borderWidth,
     borderColor,
     cornerRadius,
+    cellPadding,
     Object.hashAll(columnWidths ?? const []),
     Object.hashAll(allCells),
   );
@@ -727,7 +743,8 @@ final class TableBlock extends Block {
       '${headerRow ? ', header' : ''}'
       '${columnWidths == null ? '' : ', widths $columnWidths'}'
       '${borderWidth == 1 && borderColor == defaultBorderColor ? '' : ', border $borderWidth #${borderColor.toRadixString(16).padLeft(6, '0')}'}'
-      '${cornerRadius == 0 ? '' : ', radius $cornerRadius'}, '
+      '${cornerRadius == 0 ? '' : ', radius $cornerRadius'}'
+      '${cellPadding == null ? '' : ', padding $cellPadding'}, '
       '${rows.map((r) => r.map((c) => c.text).toList()).toList()})';
 }
 

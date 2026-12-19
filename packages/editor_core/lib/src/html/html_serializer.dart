@@ -229,6 +229,10 @@ void _writeTable(StringBuffer out, TableBlock table) {
             '${formatCssColor(table.borderColor)}'
       : null;
   final radius = table.cornerRadius;
+  final cellPadding = table.cellPadding;
+  final padding = cellPadding == null
+      ? null
+      : 'padding: ${formatCssPx(cellPadding)}';
   final rounded = radius > 0;
   final lastRow = table.rowCount - 1;
   final lastColumn = table.columnCount - 1;
@@ -278,6 +282,7 @@ void _writeTable(StringBuffer out, TableBlock table) {
       final background = cell.background;
       final styles = [
         ...frame(r, c, cell),
+        ?padding,
         if (background != null)
           'background-color: ${formatCssColor(background)}',
       ];

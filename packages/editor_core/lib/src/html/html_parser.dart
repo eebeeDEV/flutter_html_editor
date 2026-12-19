@@ -351,6 +351,11 @@ class _TableBuild {
   /// The table's `border-radius`, in pixels.
   double cornerRadius = 0;
 
+  /// The table's `cellpadding` attribute, and the first cell's own
+  /// padding (which wins), in pixels.
+  double? tablePadding;
+  double? cellPadding;
+
   /// How many containers (lists, quotes, ...) were open when the cell
   /// started: those outside the table don't format the cell's text.
   int cellContainerBase = 0;
@@ -760,6 +765,44 @@ class _DocumentBuilder {
     return px == null || px < 0 ? 0 : px;
   }
 
+  /// A cell's padding in pixels: the largest of its four sides (the
+  /// editor has one for all), or null when it sets none.
+  double? _padding(String tag, Map<String, String> attributes) {
+    final style = _styleMap(_style(tag, attributes));
+    final sides = <String, double>{};
+    final shorthand = style['padding'];
+    if (shorthand != null) {
+      final words = shorthand.trim().split(RegExp(r'\s+'));
+      // 1 to 4 values: top, right, bottom, left, as in CSS.
+      const names = ['top', 'right', 'bottom', 'left'];
+      const pick = [
+        [0, 0, 0, 0],
+        [0, 1, 0, 1],
+        [0, 1, 2, 1],
+        [0, 1, 2, 3],
+      ];
+      if (words.length <= 4) {
+        for (var i = 0; i < 4; i++) {
+          final px = _borderWidth(words[pick[words.length - 1][i]]);
+          if (px != null) sides[names[i]] = px;
+        }
+      }
+    }
+    for (final side in const ['top', 'right', 'bottom', 'left']) {
+      final value = style['padding-$side'];
+      final px = value == null ? null : _borderWidth(value.trim());
+      if (px != null) sides[side] = px;
+    }
+    if (sides.isEmpty) return null;
+    return sides.values.reduce(math.max).clamp(0, 100).toDouble();
+  }
+
+  /// The old `cellpadding` attribute of a table, in pixels.
+  static double? _cellpadding(Map<String, String> attributes) {
+    final value = double.tryParse(attributes['cellpadding']?.trim() ?? '');
+    return value == null || value < 0 ? null : value.clamp(0, 100).toDouble();
+  }
+
   static const _borderStyles = {
     'solid',
     'dotted',
@@ -782,11 +825,16 @@ class _DocumentBuilder {
       case 'thick':
         return 5;
     }
-    final match = RegExp(r'^(\d*\.?\d+)(px|pt|em|rem)?$').firstMatch(word);
+    final match = RegExp(
+      r'^(\d*\.?\d+)(px|pt|em|rem|cm|mm|in)?$',
+    ).firstMatch(word);
     if (match == null) return null;
     final n = double.parse(match[1]!);
     final px = switch (match[2]) {
       'pt' => n * 4 / 3,
+      'cm' => n * 96 / 2.54,
+      'mm' => n * 96 / 25.4,
+      'in' => n * 96,
       'em' || 'rem' => n * 16,
       _ => n,
     };
@@ -1013,7 +1061,8 @@ class _DocumentBuilder {
         _TableBuild()
           ..width = _widthOf(tag)
           ..tableBorder = _border(name, tag.attributes, isTable: true)
-          ..cornerRadius = _radius(name, tag.attributes),
+          ..cornerRadius = _radius(name, tag.attributes)
+          ..tablePadding = _cellpadding(tag.attributes),
       );
       return true;
     }
@@ -1057,6 +1106,7 @@ class _DocumentBuilder {
         table.cellBackground =
             _background(name, tag.attributes) ?? table.rowBackground;
         table.cellBorder ??= _border(name, tag.attributes);
+        table.cellPadding ??= _padding(name, tag.attributes);
         final span = int.tryParse(tag.attributes['colspan']?.trim() ?? '');
         table.cellColspan = (span ?? 1).clamp(1, _maxTableColumns);
         // rowspan="0" means to the end of the table.
@@ -1189,6 +1239,7 @@ class _DocumentBuilder {
             (table.cellBorder ?? table.tableBorder)?.$2 ??
             TableBlock.defaultBorderColor,
         cornerRadius: table.cornerRadius,
+        cellPadding: table.cellPadding ?? table.tablePadding,
         rows: [
           for (final row in grid)
             [

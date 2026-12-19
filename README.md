@@ -157,6 +157,12 @@ to it.
     works too. The pointer becomes an arrow there (the system's resize
     arrows: Flutter can't show custom pointers). Also
     `Editor.selectTableRows` and `selectTableColumns`.
+18. ✅ Cell padding: each table has one padding for its cells, set from
+    the table menu's Cell padding item (Default, None, 4, 8, 12 or 16px;
+    `Editor.setTableCellPadding`, one undo step). Default is the editor's
+    own (`EditorStyles.tableCellPadding`) and writes nothing to the HTML;
+    otherwise every cell gets `padding`. In, a cell's `padding` (its
+    largest side, in px, pt, em, cm…) or the table's `cellpadding`.
 
 ## Known gaps
 
@@ -182,8 +188,9 @@ to it.
 - Code blocks are always left-aligned. Colours are plain RGB: no
   transparency, and the default text colour follows the editor's style.
 - Tables: one border width, colour and corner radius for the whole table
-  (not per cell, side or corner; solid lines only); no padding or vertical alignment
-  settings; no tables inside tables. Column widths are
+  (not per cell, side or corner; solid lines only); one padding for all
+  of a table's cells and sides; no vertical alignment setting; no tables
+  inside tables. Column widths are
   pixels: percentage widths in loaded HTML only count when the table has
   a pixel width. Lists inside quotes are
   flattened. Images inside lists, quotes or text lines become their own
