@@ -20,8 +20,9 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^6.0.0
 
-# Native code for RichClipboard (HTML on the clipboard). The web uses the
-# browser's clipboard from Dart; Windows and Linux fall back to plain text.
+# Native code for RichClipboard (HTML on the clipboard). The web and
+# Windows are reached from Dart (the browser's clipboard, dart:ffi); Linux
+# falls back to plain text.
 flutter:
   plugin:
     platforms:
