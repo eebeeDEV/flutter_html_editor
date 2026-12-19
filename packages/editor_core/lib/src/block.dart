@@ -218,6 +218,9 @@ final class ImageBlock extends Block {
 /// The cell [id] names the cell itself (operations that add or remove
 /// blocks in it use it); positions are always in its blocks, which have
 /// ids of their own.
+/// Where a table cell's content sits when the row is taller than it.
+enum CellVerticalAlign { top, middle, bottom }
+
 final class TableBlockCell {
   /// [rowSpan] and [columnSpan] make a merged cell, covering that many
   /// rows and columns from its own place (see [TableBlock]).
@@ -227,6 +230,7 @@ final class TableBlockCell {
     this.rowSpan = 1,
     this.columnSpan = 1,
     int? background,
+    this.verticalAlign = CellVerticalAlign.top,
   }) : blocks = List.unmodifiable(blocks),
        background = background == null ? null : background & 0xFFFFFF {
     if (rowSpan < 1 || columnSpan < 1) {
@@ -269,6 +273,9 @@ final class TableBlockCell {
   /// Its background colour as 0xRRGGBB, or null for none.
   final int? background;
 
+  /// Where its content sits when its row is taller.
+  final CellVerticalAlign verticalAlign;
+
   /// Whether it covers more than its own place.
   bool get isMerged => rowSpan > 1 || columnSpan > 1;
 
@@ -299,12 +306,14 @@ final class TableBlockCell {
     int? columnSpan,
     int? background,
     bool clearBackground = false,
+    CellVerticalAlign? verticalAlign,
   }) => TableBlockCell(
     id: id ?? this.id,
     blocks: blocks ?? this.blocks,
     rowSpan: rowSpan ?? this.rowSpan,
     columnSpan: columnSpan ?? this.columnSpan,
     background: clearBackground ? null : (background ?? this.background),
+    verticalAlign: verticalAlign ?? this.verticalAlign,
   );
 
   @override
@@ -314,6 +323,7 @@ final class TableBlockCell {
         other.rowSpan != rowSpan ||
         other.columnSpan != columnSpan ||
         other.background != background ||
+        other.verticalAlign != verticalAlign ||
         other.blocks.length != blocks.length) {
       return false;
     }
@@ -324,13 +334,20 @@ final class TableBlockCell {
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, rowSpan, columnSpan, background, Object.hashAll(blocks));
+  int get hashCode => Object.hash(
+    id,
+    rowSpan,
+    columnSpan,
+    background,
+    verticalAlign,
+    Object.hashAll(blocks),
+  );
 
   @override
   String toString() =>
       'TableBlockCell($id${isMerged ? ', ${rowSpan}x$columnSpan' : ''}'
-      '${background == null ? '' : ', #${background!.toRadixString(16).padLeft(6, '0')}'}, '
+      '${background == null ? '' : ', #${background!.toRadixString(16).padLeft(6, '0')}'}'
+      '${verticalAlign == CellVerticalAlign.top ? '' : ', ${verticalAlign.name}'}, '
       '$blocks)';
 }
 

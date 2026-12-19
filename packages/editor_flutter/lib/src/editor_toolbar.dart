@@ -1230,6 +1230,38 @@ class _TableMenuState extends State<_TableMenu> {
                   child: const Text('Cell colour'),
                 ),
               SubmenuButton(
+                key: const ValueKey('table-vertical-align'),
+                leadingIcon: const Icon(Icons.vertical_align_center, size: 20),
+                // No submenu (so the item is disabled) outside a cell.
+                menuChildren: [
+                  if (inCell)
+                    for (final (align, icon, label) in const [
+                      (CellVerticalAlign.top, Icons.vertical_align_top, 'Top'),
+                      (
+                        CellVerticalAlign.middle,
+                        Icons.vertical_align_center,
+                        'Middle',
+                      ),
+                      (
+                        CellVerticalAlign.bottom,
+                        Icons.vertical_align_bottom,
+                        'Bottom',
+                      ),
+                    ])
+                      RadioMenuButton<CellVerticalAlign?>(
+                        key: ValueKey('vertical-align-${align.name}'),
+                        value: align,
+                        groupValue: editor.cellVerticalAlign,
+                        toggleable: false,
+                        onChanged: (_) =>
+                            _run(() => editor.setCellVerticalAlign(align)),
+                        trailingIcon: Icon(icon, size: 18),
+                        child: Text(label),
+                      ),
+                ],
+                child: const Text('Vertical alignment'),
+              ),
+              SubmenuButton(
                 key: const ValueKey('table-cell-padding'),
                 leadingIcon: const Icon(Icons.padding_outlined, size: 20),
                 menuChildren: [

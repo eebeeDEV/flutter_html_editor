@@ -342,6 +342,11 @@ class _TableBuild {
   /// The open row's background, for its cells that have none of their own.
   int? rowBackground;
 
+  /// The open cell's vertical alignment, and its row's (for cells that
+  /// set none), as in `<tr valign="top">`.
+  CellVerticalAlign? cellVerticalAlign;
+  CellVerticalAlign? rowVerticalAlign;
+
   /// Lines from the table's own style or `border` attribute, and from the
   /// first cell that says anything about its lines (cells win: with
   /// collapsed borders they draw the lines between cells).
@@ -797,6 +802,25 @@ class _DocumentBuilder {
     return sides.values.reduce(math.max).clamp(0, 100).toDouble();
   }
 
+  /// A cell's or row's `vertical-align` (or old `valign`); null when it
+  /// sets none. `baseline` counts as top.
+  CellVerticalAlign? _verticalAlign(
+    String tag,
+    Map<String, String> attributes,
+  ) {
+    final value =
+        (_styleMap(_style(tag, attributes))['vertical-align'] ??
+                attributes['valign'])
+            ?.trim()
+            .toLowerCase();
+    return switch (value) {
+      'top' || 'baseline' || 'text-top' => CellVerticalAlign.top,
+      'middle' || 'center' => CellVerticalAlign.middle,
+      'bottom' || 'text-bottom' => CellVerticalAlign.bottom,
+      _ => null,
+    };
+  }
+
   /// The old `cellpadding` attribute of a table, in pixels.
   static double? _cellpadding(Map<String, String> attributes) {
     final value = double.tryParse(attributes['cellpadding']?.trim() ?? '');
@@ -1092,6 +1116,7 @@ class _DocumentBuilder {
       case 'tr':
         _closeRow();
         table.rowBackground = _background(name, tag.attributes);
+        table.rowVerticalAlign = _verticalAlign(name, tag.attributes);
       case 'td' || 'th':
         _closeCell();
         _breakBlock(); // Text outside cells goes before the table.
@@ -1105,6 +1130,8 @@ class _DocumentBuilder {
         table.cellIsHeader = name == 'th';
         table.cellBackground =
             _background(name, tag.attributes) ?? table.rowBackground;
+        table.cellVerticalAlign =
+            _verticalAlign(name, tag.attributes) ?? table.rowVerticalAlign;
         table.cellBorder ??= _border(name, tag.attributes);
         table.cellPadding ??= _padding(name, tag.attributes);
         final span = int.tryParse(tag.attributes['colspan']?.trim() ?? '');
@@ -1160,7 +1187,10 @@ class _DocumentBuilder {
       (blocks.isEmpty
               ? _emptyCell()
               : TableBlockCell(id: _newId(), blocks: blocks))
-          .copyWith(background: table.cellBackground),
+          .copyWith(
+            background: table.cellBackground,
+            verticalAlign: table.cellVerticalAlign,
+          ),
       table.cellRowspan,
       table.cellColspan,
     ));
@@ -1178,6 +1208,7 @@ class _DocumentBuilder {
     table.row = null;
     table.rowAllHeaders = true;
     table.rowBackground = null;
+    table.rowVerticalAlign = null;
   }
 
   void _finishTable() {
