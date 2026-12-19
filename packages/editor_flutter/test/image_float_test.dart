@@ -223,6 +223,21 @@ void main() {
     await tester.pump();
     expect(controller.document.image('i').align, ImageAlign.floatLeft);
 
+    // Pressed again, the wrap button turns wrapping off: the picture
+    // stays at the left, the text goes below it.
+    expect(find.byTooltip('Wrap text, picture left'), findsNothing);
+    await tester.tap(find.byTooltip('Stop wrapping text'));
+    await tester.pump();
+    expect(controller.document.image('i').align, ImageAlign.left);
+    expect(
+      caret(tester, 'p', 0).top,
+      greaterThanOrEqualTo(picture(tester).bottom),
+    );
+    expect(find.byTooltip('Stop wrapping text'), findsNothing);
+
+    await tester.tap(find.byTooltip('Wrap text, picture left'));
+    await tester.pump();
+    expect(controller.document.image('i').align, ImageAlign.floatLeft);
     await tester.tap(find.byTooltip('Center'));
     await tester.pump();
     // Out of the picture's group: full width again, below it.
