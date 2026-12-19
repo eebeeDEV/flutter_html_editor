@@ -35,8 +35,7 @@ final class Transaction {
 
   bool get isEmpty => operations.isEmpty;
 
-  Document apply(Document document) =>
-      operations.fold(document, (doc, op) => op.apply(doc));
+  Document apply(Document document) => applyOperations(document, operations);
 
   Transaction get inverse => Transaction(
     operations: [for (final op in operations.reversed) op.inverse],

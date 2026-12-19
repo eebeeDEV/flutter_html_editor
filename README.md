@@ -18,6 +18,7 @@ It is a Dart pub workspace: run `flutter pub get` once at the root.
 ```bash
 cd packages/editor_core && dart test           # core unit tests
 cd packages/editor_flutter && flutter test      # widget tests
+cd packages/editor_core && dart run tool/benchmark.dart  # long-document timings
 flutter analyze                                 # whole workspace
 cd example && flutter run -d macos              # or windows, linux, chrome, ...
 ```
@@ -172,6 +173,13 @@ to it.
     caret's cell or all selected cells (`Editor.setCellVerticalAlign`, one
     undo step). HTML: `vertical-align` on cells that aren't top; in, also
     `valign` and a row's alignment for its cells.
+20. ✅ Long documents: edits that touch many paragraphs (formatting a long
+    selection, Replace all, their undo) apply in one go, and a paragraph
+    edit no longer rebuilds the document's lookups. At 10,000 paragraphs:
+    bold over everything 30 ms (was 34 s), a keystroke 0.04 ms in the
+    core. The view scrolls to a caret or match that is far off
+    (Ctrl+End, Find, arrows after scrolling away), and Page Up/Down move
+    by a screen (Shift selects).
 
 ## Known gaps
 
@@ -193,7 +201,10 @@ to it.
   several characters to the caret and Backspace; the emoji list behind ZWJ
   sequences is approximate. Backspace removes a whole accented letter,
   not just its accent.
-- Up/down and hit-testing only see paragraphs currently laid out by the list.
+- Jumping far through a very long document (Ctrl+End, dragging the
+  scrollbar) lays out every paragraph on the way, as Flutter's lists do:
+  about 0.3 s for 1,000 paragraphs and 2.7 s for 10,000 in debug test
+  runs (release builds are faster).
 - Code blocks are always left-aligned. Colours are plain RGB: no
   transparency, and the default text colour follows the editor's style.
 - Tables: one border width, colour and corner radius for the whole table
