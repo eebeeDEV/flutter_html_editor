@@ -3,11 +3,11 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Widget host(EditorController controller) => Directionality(
+Widget host(PureEditorController controller) => Directionality(
   textDirection: TextDirection.ltr,
   child: DefaultTextStyle(
     style: const TextStyle(fontSize: 16, color: Color(0xFF000000)),
-    child: EditorView(controller: controller),
+    child: PureEditor(controller: controller),
   ),
 );
 
@@ -37,7 +37,7 @@ void main() {
   testWidgets('single click places the caret; typing goes there', (
     tester,
   ) async {
-    final controller = EditorController.fromPlainText('hello world');
+    final controller = PureEditorController.fromPlainText('hello world');
     await tester.pumpWidget(host(controller));
     await click(tester, at(tester, 0, 5));
     expect(
@@ -49,7 +49,7 @@ void main() {
   testWidgets('double click selects the word; typing replaces it', (
     tester,
   ) async {
-    final controller = EditorController.fromPlainText('hello world again');
+    final controller = PureEditorController.fromPlainText('hello world again');
     await tester.pumpWidget(host(controller));
     // Near the end of "world", where a single click lands before "d".
     final p = at(tester, 0, 10);
@@ -62,7 +62,7 @@ void main() {
   });
 
   testWidgets('slow second click is a new single click', (tester) async {
-    final controller = EditorController.fromPlainText('hello world');
+    final controller = PureEditorController.fromPlainText('hello world');
     await tester.pumpWidget(host(controller));
     final p = at(tester, 0, 8);
     await click(tester, p);
@@ -71,7 +71,7 @@ void main() {
   });
 
   testWidgets('triple click selects the paragraph', (tester) async {
-    final controller = EditorController.fromPlainText('one two\nthree');
+    final controller = PureEditorController.fromPlainText('one two\nthree');
     await tester.pumpWidget(host(controller));
     final p = at(tester, 0, 1);
     for (var i = 0; i < 3; i++) {
@@ -83,7 +83,7 @@ void main() {
   testWidgets('double click + drag extends by whole words, both ways', (
     tester,
   ) async {
-    final controller = EditorController.fromPlainText('alpha beta gamma');
+    final controller = PureEditorController.fromPlainText('alpha beta gamma');
     await tester.pumpWidget(host(controller));
     final beta = at(tester, 0, 7);
     await click(tester, beta);
@@ -105,7 +105,7 @@ void main() {
   testWidgets('click + drag selects characters across paragraphs', (
     tester,
   ) async {
-    final controller = EditorController.fromPlainText('first\nsecond');
+    final controller = PureEditorController.fromPlainText('first\nsecond');
     await tester.pumpWidget(host(controller));
     final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await gesture.down(at(tester, 0, 2));

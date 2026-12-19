@@ -5,7 +5,7 @@ import 'package:flutter/rendering.dart';
 /// for hit-testing, the caret and keyboard movement. Positions are the
 /// block's offsets: UTF-16 offsets for text, 0/1 (before/after) for an
 /// image.
-mixin EditorBlockBox on RenderBox {
+mixin PureEditorBlockBox on RenderBox {
   /// The position nearest to [localPosition].
   int offsetAt(Offset localPosition);
 

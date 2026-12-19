@@ -51,7 +51,7 @@ class TableBlockView extends StatefulWidget {
   /// A key for each cell's box (padding included), so the editor can find
   /// the cell under the pointer.
   final Key? Function(TableBlockCell cell)? cellKey;
-  final EditorStyles styles;
+  final PureEditorStyles styles;
   final Color caretColor;
   final Color selectionColor;
 
@@ -816,7 +816,7 @@ class _TableBox extends SingleChildRenderObjectWidget {
 /// The table block's own render object, for positions on the table itself
 /// (just before or after it). Positions in cells belong to the cells'
 /// paragraph render objects.
-class RenderTableBlock extends RenderProxyBox with EditorBlockBox {
+class RenderTableBlock extends RenderProxyBox with PureEditorBlockBox {
   RenderTableBlock();
 
   @override

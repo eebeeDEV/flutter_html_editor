@@ -5,10 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  late EditorController controller;
+  late PureEditorController controller;
 
   Future<void> pumpEditor(WidgetTester tester) async {
-    controller = EditorController(
+    controller = PureEditorController(
       document: Document([
         ParagraphBlock(id: 'a', text: 'Hello brave world'),
         ParagraphBlock(id: 'b', text: 'Second line'),
@@ -26,7 +26,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: EditorView(
+          body: PureEditor(
             key: UniqueKey(),
             controller: controller,
             autofocus: true,

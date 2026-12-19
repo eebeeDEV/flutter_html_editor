@@ -3,10 +3,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
 /// How blocks and marks look on screen. Pass a custom instance to
-/// `EditorView` to change heading sizes, link colour, code font, etc.
+/// `PureEditor` to change heading sizes, link colour, code font, etc.
 @immutable
-class EditorStyles {
-  const EditorStyles({
+class PureEditorStyles {
+  const PureEditorStyles({
     this.linkColor = const Color(0xFF1A73E8),
     this.codeBackground = const Color(0x1A808080),
     this.codeFontFamily = 'Menlo',
@@ -182,7 +182,7 @@ class EditorStyles {
 
   @override
   bool operator ==(Object other) =>
-      other is EditorStyles &&
+      other is PureEditorStyles &&
       other.linkColor == linkColor &&
       other.codeBackground == codeBackground &&
       other.codeFontFamily == codeFontFamily &&

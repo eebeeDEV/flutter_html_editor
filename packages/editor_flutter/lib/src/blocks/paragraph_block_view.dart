@@ -18,7 +18,7 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
     required this.content,
     required this.style,
     this.textAlign = TextAlign.left,
-    this.styles = const EditorStyles(),
+    this.styles = const PureEditorStyles(),
     required this.caretColor,
     required this.selectionColor,
     this.selection,
@@ -39,7 +39,7 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
 
   /// How the lines sit in the block's width.
   final TextAlign textAlign;
-  final EditorStyles styles;
+  final PureEditorStyles styles;
   final Color caretColor;
   final Color selectionColor;
 
@@ -60,7 +60,7 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
   final bool showCaret;
 
   /// Touch selection handles anchored to this block (see
-  /// [EditorBlockBox.handleLinks]).
+  /// [PureEditorBlockBox.handleLinks]).
   final List<LayerLink> handleLinks;
 
   /// Where a search matched in this block (drawn behind the text in
@@ -68,7 +68,7 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
   final List<TextRange> findMatches;
   final Color findMatchColor;
 
-  /// Hint drawn while the block is empty (see `EditorView.placeholder`).
+  /// Hint drawn while the block is empty (see `PureEditor.placeholder`).
   final TextSpan? placeholder;
 
   @override
@@ -140,7 +140,7 @@ class FloatExclusion {
 }
 
 class RenderParagraphBlock extends RenderBox
-    with EditorBlockBox, RelayoutWhenSystemFontsChangeMixin {
+    with PureEditorBlockBox, RelayoutWhenSystemFontsChangeMixin {
   RenderParagraphBlock({
     required TextSpan span,
     TextAlign textAlign = TextAlign.left,

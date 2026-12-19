@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('a controller from Markdown, and back to Markdown', () {
-    final controller = EditorController.fromMarkdown(
+    final controller = PureEditorController.fromMarkdown(
       '# Notes\n\nSome **bold** text.\n',
     );
     addTearDown(controller.dispose);

@@ -5,11 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Widget app(EditorController controller) => MaterialApp(
+Widget app(PureEditorController controller) => MaterialApp(
   home: Scaffold(
     body: DefaultTextStyle(
       style: const TextStyle(fontSize: 16, color: Color(0xFF000000)),
-      child: EditorView(controller: controller, autofocus: true),
+      child: PureEditor(controller: controller, autofocus: true),
     ),
   ),
 );
@@ -71,7 +71,7 @@ void main() {
     testWidgets('Cmd+C and Cmd+V keep formatting and pictures', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       fakeClipboard(tester);
-      final controller = EditorController.fromHtml(
+      final controller = PureEditorController.fromHtml(
         '<h1>Title</h1><p>some <b>bold</b></p><p>end</p>',
       );
       await tester.pumpWidget(app(controller));
@@ -96,7 +96,7 @@ void main() {
     testWidgets('pasting other text inserts it as lines', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       fakeClipboard(tester);
-      final controller = EditorController.fromPlainText('ab');
+      final controller = PureEditorController.fromPlainText('ab');
       await tester.pumpWidget(app(controller));
       await tester.pump();
       clipboard = 'x\r\ny';
@@ -110,7 +110,7 @@ void main() {
     testWidgets('Cmd+X cuts', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       fakeClipboard(tester);
-      final controller = EditorController.fromPlainText('hello world');
+      final controller = PureEditorController.fromPlainText('hello world');
       await tester.pumpWidget(app(controller));
       await tester.pump();
       controller.editor.setSelection(sel('p0', 5, 'p0', 11));
@@ -122,7 +122,7 @@ void main() {
 
     testWidgets('right-click shows the menu; Copy copies', (tester) async {
       fakeClipboard(tester);
-      final controller = EditorController.fromPlainText('hello world');
+      final controller = PureEditorController.fromPlainText('hello world');
       await tester.pumpWidget(app(controller));
       await tester.pump();
       controller.editor.setSelection(sel('p0', 0, 'p0', 5));
@@ -148,7 +148,7 @@ void main() {
   group('word, line and document keys', () {
     testWidgets('macOS: Alt by word, Cmd by line and document', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-      final controller = EditorController.fromPlainText('one two\nthree');
+      final controller = PureEditorController.fromPlainText('one two\nthree');
       await tester.pumpWidget(app(controller));
       await tester.pump();
       controller.editor.setSelection(sel('p0', 0));
@@ -179,7 +179,7 @@ void main() {
 
     testWidgets('Windows: Ctrl by word, Home/End, Ctrl+End', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-      final controller = EditorController.fromPlainText('one two\nthree');
+      final controller = PureEditorController.fromPlainText('one two\nthree');
       await tester.pumpWidget(app(controller));
       await tester.pump();
       controller.editor.setSelection(sel('p0', 7));
@@ -200,7 +200,7 @@ void main() {
     });
 
     testWidgets('End stops at the end of a wrapped line', (tester) async {
-      final controller = EditorController.fromPlainText(
+      final controller = PureEditorController.fromPlainText(
         List.filled(40, 'word').join(' '),
       );
       await tester.pumpWidget(app(controller));
@@ -220,7 +220,9 @@ void main() {
       tester,
     ) async {
       fakeClipboard(tester);
-      final controller = EditorController.fromPlainText('hello world again');
+      final controller = PureEditorController.fromPlainText(
+        'hello world again',
+      );
       await tester.pumpWidget(app(controller));
       await tester.pump();
       final box = tester.getRect(find.byType(ParagraphBlockView));
@@ -261,7 +263,7 @@ void main() {
     testWidgets('touching outside the bar (a toolbar button) closes it', (
       tester,
     ) async {
-      final controller = EditorController.fromPlainText('hello world');
+      final controller = PureEditorController.fromPlainText('hello world');
       var pressed = 0;
       await tester.pumpWidget(
         MaterialApp(
@@ -278,7 +280,7 @@ void main() {
                       fontSize: 16,
                       color: Color(0xFF000000),
                     ),
-                    child: EditorView(controller: controller, autofocus: true),
+                    child: PureEditor(controller: controller, autofocus: true),
                   ),
                 ),
               ],
@@ -308,7 +310,7 @@ void main() {
     testWidgets('a tap collapses the selection and hides the handles', (
       tester,
     ) async {
-      final controller = EditorController.fromPlainText('hello world');
+      final controller = PureEditorController.fromPlainText('hello world');
       await tester.pumpWidget(app(controller));
       await tester.pump();
       final box = tester.getRect(find.byType(ParagraphBlockView));
@@ -334,13 +336,13 @@ void main() {
 
   group('soft keyboard', () {
     DeltaTextInputClient client(WidgetTester tester) =>
-        tester.state(find.byType(EditorView)) as DeltaTextInputClient;
+        tester.state(find.byType(PureEditor)) as DeltaTextInputClient;
 
     testWidgets('Backspace at a paragraph start joins it to the one before', (
       tester,
     ) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      final controller = EditorController.fromPlainText('one\ntwo');
+      final controller = PureEditorController.fromPlainText('one\ntwo');
       await tester.pumpWidget(app(controller));
       await tester.pump();
       controller.editor.setSelection(sel('p1', 0));
@@ -390,7 +392,7 @@ void main() {
 
     testWidgets('desktop IMEs see the text as it is', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-      final controller = EditorController.fromPlainText('one');
+      final controller = PureEditorController.fromPlainText('one');
       await tester.pumpWidget(app(controller));
       await tester.pump();
       expect(client(tester).currentTextEditingValue!.text, 'one');
@@ -430,7 +432,7 @@ void main() {
     ) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       fakePlugin(tester);
-      final controller = EditorController.fromHtml(
+      final controller = PureEditorController.fromHtml(
         '<h2>Plan</h2><p>step <b>one</b></p>',
       );
       await tester.pumpWidget(app(controller));
@@ -451,7 +453,7 @@ void main() {
     ) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       fakePlugin(tester);
-      final controller = EditorController.fromPlainText('');
+      final controller = PureEditorController.fromPlainText('');
       await tester.pumpWidget(app(controller));
       await tester.pump();
       systemClipboard = {
@@ -474,7 +476,7 @@ void main() {
     ) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       fakePlugin(tester);
-      final controller = EditorController.fromPlainText('');
+      final controller = PureEditorController.fromPlainText('');
       await tester.pumpWidget(app(controller));
       await tester.pump();
       systemClipboard = {

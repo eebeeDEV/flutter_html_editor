@@ -6,7 +6,7 @@ import 'editor_view_test.dart' show host, sendDelta;
 
 void main() {
   testWidgets('a composed word is one undo step', (tester) async {
-    final controller = EditorController.fromPlainText('a');
+    final controller = PureEditorController.fromPlainText('a');
     await tester.pumpWidget(host(controller));
     await tester.pump();
     controller.editor.setSelection(
@@ -78,7 +78,7 @@ void main() {
   });
 
   testWidgets('two composed words are two undo steps', (tester) async {
-    final controller = EditorController.fromPlainText('');
+    final controller = PureEditorController.fromPlainText('');
     await tester.pumpWidget(host(controller));
     await tester.pump();
 
@@ -116,7 +116,7 @@ void main() {
 
   testWidgets('Backspace deletes a whole emoji sequence', (tester) async {
     const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
-    final controller = EditorController.fromPlainText('a${family}b');
+    final controller = PureEditorController.fromPlainText('a${family}b');
     await tester.pumpWidget(host(controller));
     await tester.pump();
     controller.editor.setSelection(

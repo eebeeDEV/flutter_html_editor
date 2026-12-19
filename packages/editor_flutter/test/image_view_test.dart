@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'editor_view_test.dart' show sendDelta;
 
 void main() {
-  late EditorController controller;
+  late PureEditorController controller;
   late FocusNode focus;
   var imageRequests = 0;
 
@@ -19,7 +19,7 @@ void main() {
     bool toolbar = false,
     VoidCallback? onImageRequested,
   }) async {
-    controller = EditorController(
+    controller = PureEditorController(
       document: Document([
         ParagraphBlock(id: 'a', text: 'before'),
         ImageBlock(
@@ -40,9 +40,12 @@ void main() {
           body: Column(
             children: [
               if (toolbar)
-                EditorToolbar(controller: controller, editorFocusNode: focus),
+                PureEditorToolbar(
+                  controller: controller,
+                  editorFocusNode: focus,
+                ),
               Expanded(
-                child: EditorView(
+                child: PureEditor(
                   controller: controller,
                   focusNode: focus,
                   autofocus: true,
@@ -250,7 +253,7 @@ void main() {
             w.key.toString().endsWith(' ${caption.id}]'),
       ),
     );
-    const styles = EditorStyles();
+    const styles = PureEditorStyles();
     expect(view.style.color, styles.captionTextColor);
     expect(view.style.fontSize, lessThan(16));
 
@@ -269,7 +272,7 @@ void main() {
   testWidgets('image bar: stays over the picture when scrolling, tooltips', (
     tester,
   ) async {
-    controller = EditorController(
+    controller = PureEditorController(
       document: Document([
         for (var i = 0; i < 12; i++) ParagraphBlock(id: 'p$i', text: 'Line $i'),
         const ImageBlock(id: 'i', src: 'https://x.test/a.png', width: 200),
@@ -281,7 +284,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: EditorView(controller: controller, imageProvider: (_) => null),
+          body: PureEditor(controller: controller, imageProvider: (_) => null),
         ),
       ),
     );
@@ -388,7 +391,7 @@ void main() {
             (src: 'data:image/png;base64,iVBORw0KGgo=', name: 'dog.png'),
       ),
     );
-    pageContext = tester.element(find.byType(EditorView));
+    pageContext = tester.element(find.byType(PureEditor));
     controller.editor.selectImage('i');
     await tester.pump();
     await tester.tap(find.byTooltip('Edit image'));
@@ -418,7 +421,7 @@ void main() {
 
     // The first line, "before".
     await mouse.moveTo(
-      tester.getTopLeft(find.byType(EditorView)) + const Offset(12, 10),
+      tester.getTopLeft(find.byType(PureEditor)) + const Offset(12, 10),
     );
     await tester.pump();
     expect(cursor(), SystemMouseCursors.text);

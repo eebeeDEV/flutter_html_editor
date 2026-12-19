@@ -8,10 +8,10 @@ import 'package:flutter_test/flutter_test.dart';
 /// the list's items are built during layout. Pictures, whose image bar is
 /// an overlay, must not have their views moved then.
 void main() {
-  late EditorController controller;
+  late PureEditorController controller;
 
   Future<void> pumpEditor(WidgetTester tester) async {
-    controller = EditorController(
+    controller = PureEditorController(
       document: Document([
         ParagraphBlock(id: 'a', text: 'First'),
         ParagraphBlock(id: 'b', text: 'Second'),
@@ -48,7 +48,7 @@ void main() {
         home: Scaffold(
           body: LayoutBuilder(
             builder: (context, constraints) =>
-                EditorView(controller: controller, imageProvider: (_) => null),
+                PureEditor(controller: controller, imageProvider: (_) => null),
           ),
         ),
       ),

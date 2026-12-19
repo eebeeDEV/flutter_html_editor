@@ -9,12 +9,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'mouse_selection_test.dart' show at, click;
 
 void main() {
-  late EditorController controller;
+  late PureEditorController controller;
   late List<String> opened;
 
   // "go to " + link "flutter.dev" (6..17) + " now"
   Future<void> pumpEditor(WidgetTester tester) async {
-    controller = EditorController.fromHtml(
+    controller = PureEditorController.fromHtml(
       '<p>go to <a href="https://flutter.dev">flutter.dev</a> now</p>',
     );
     opened = [];
@@ -23,7 +23,7 @@ void main() {
         textDirection: TextDirection.ltr,
         child: DefaultTextStyle(
           style: const TextStyle(fontSize: 16, color: Color(0xFF000000)),
-          child: EditorView(controller: controller, onLinkTap: opened.add),
+          child: PureEditor(controller: controller, onLinkTap: opened.add),
         ),
       ),
     );
@@ -102,7 +102,7 @@ void main() {
   testWidgets('clicking past the end of the line is not a link click', (
     tester,
   ) async {
-    controller = EditorController.fromHtml(
+    controller = PureEditorController.fromHtml(
       '<p><a href="https://a.b">x</a></p>',
     );
     opened = [];
@@ -111,7 +111,7 @@ void main() {
         textDirection: TextDirection.ltr,
         child: DefaultTextStyle(
           style: const TextStyle(fontSize: 16, color: Color(0xFF000000)),
-          child: EditorView(controller: controller, onLinkTap: opened.add),
+          child: PureEditor(controller: controller, onLinkTap: opened.add),
         ),
       ),
     );

@@ -39,10 +39,10 @@ TableBlock grid({bool merged = true}) => TableBlock(
 );
 
 void main() {
-  late EditorController controller;
+  late PureEditorController controller;
 
   Future<void> pumpEditor(WidgetTester tester, TableBlock table) async {
-    controller = EditorController(
+    controller = PureEditorController(
       document: Document([p('x', 'before'), table, p('y', 'after')]),
     );
     final focus = FocusNode();
@@ -52,13 +52,13 @@ void main() {
         home: Scaffold(
           body: Column(
             children: [
-              EditorToolbar(
+              PureEditorToolbar(
                 controller: controller,
                 editorFocusNode: focus,
                 collapsible: false,
               ),
               Expanded(
-                child: EditorView(
+                child: PureEditor(
                   controller: controller,
                   focusNode: focus,
                   autofocus: true,

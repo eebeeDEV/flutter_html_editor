@@ -1,8 +1,8 @@
 import '../editor_strings.dart';
 
 /// The editor's texts in Italian.
-class ItalianEditorStrings extends EditorStrings {
-  const ItalianEditorStrings();
+class PureEditorStringsIt extends PureEditorStrings {
+  const PureEditorStringsIt();
 
   @override
   String get cancel => 'Annulla';

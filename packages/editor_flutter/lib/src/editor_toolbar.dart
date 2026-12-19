@@ -19,8 +19,8 @@ import 'image_dialog.dart';
 /// On phones and tablets a button at the end collapses the toolbar to one
 /// row that scrolls sideways (see [collapsible]), and another hides the
 /// on-screen keyboard while it is showing.
-class EditorToolbar extends StatefulWidget {
-  const EditorToolbar({
+class PureEditorToolbar extends StatefulWidget {
+  const PureEditorToolbar({
     super.key,
     required this.controller,
     this.editorFocusNode,
@@ -94,7 +94,7 @@ class EditorToolbar extends StatefulWidget {
     Color(0xFF00838F), Color(0xFF1565C0), Color(0xFF6A1B9A),
   ];
 
-  final EditorController controller;
+  final PureEditorController controller;
 
   /// Font family names for the font picker; empty hides it. Defaults to
   /// [systemFontFamilies], or none on the web.
@@ -139,10 +139,10 @@ class EditorToolbar extends StatefulWidget {
   final bool initiallyCollapsed;
 
   @override
-  State<EditorToolbar> createState() => _EditorToolbarState();
+  State<PureEditorToolbar> createState() => _PureEditorToolbarState();
 }
 
-class _EditorToolbarState extends State<EditorToolbar>
+class _PureEditorToolbarState extends State<PureEditorToolbar>
     with WidgetsBindingObserver {
   late bool _collapsed = widget.initiallyCollapsed;
 
@@ -162,7 +162,7 @@ class _EditorToolbarState extends State<EditorToolbar>
   @override
   void didChangeMetrics() => setState(() {});
 
-  EditorController get controller => widget.controller;
+  PureEditorController get controller => widget.controller;
   FocusNode? get editorFocusNode => widget.editorFocusNode;
   List<String> get fontFamilies => widget.fontFamilies;
   List<double> get fontSizes => widget.fontSizes;
@@ -205,7 +205,7 @@ class _EditorToolbarState extends State<EditorToolbar>
         (defaultTargetPlatform == TargetPlatform.android ||
             defaultTargetPlatform == TargetPlatform.iOS);
     if (!collapsible && !keyboardShown) return buttons;
-    final strings = EditorStrings.of(context);
+    final strings = PureEditorStrings.of(context);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -250,7 +250,7 @@ class _EditorToolbarState extends State<EditorToolbar>
       listenable: Listenable.merge([controller, controller.find]),
       builder: (context, _) {
         final editor = controller.editor;
-        final strings = EditorStrings.of(context);
+        final strings = PureEditorStrings.of(context);
         Widget mark(IconData icon, String label, String keys, Mark m) =>
             _ToolbarButton(
               icon: icon,
@@ -456,7 +456,7 @@ class _MarkValueMenu extends StatelessWidget {
     this.itemStyle,
   });
 
-  final EditorController controller;
+  final PureEditorController controller;
   final FocusNode? editorFocusNode;
   final MarkType type;
   final String tooltip;
@@ -468,7 +468,7 @@ class _MarkValueMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (:mark, :mixed) = controller.editor.markOfType(type);
-    final strings = EditorStrings.of(context);
+    final strings = PureEditorStrings.of(context);
     final current = mixed
         ? ''
         : (mark == null ? strings.defaultOption : label(mark));
@@ -518,21 +518,22 @@ class _MarkValueMenu extends StatelessWidget {
 class _BlockTypeMenu extends StatelessWidget {
   const _BlockTypeMenu({required this.controller, this.editorFocusNode});
 
-  final EditorController controller;
+  final PureEditorController controller;
   final FocusNode? editorFocusNode;
 
-  static Map<BlockType, (String, String?)> _labels(EditorStrings strings) => {
-    BlockType.paragraph: (strings.normalText, '0'),
-    BlockType.heading1: (strings.heading(1), '1'),
-    BlockType.heading2: (strings.heading(2), '2'),
-    BlockType.heading3: (strings.heading(3), '3'),
-    BlockType.codeBlock: (strings.codeBlock, 'C'),
-    BlockType.caption: (strings.caption, null),
-  };
+  static Map<BlockType, (String, String?)> _labels(PureEditorStrings strings) =>
+      {
+        BlockType.paragraph: (strings.normalText, '0'),
+        BlockType.heading1: (strings.heading(1), '1'),
+        BlockType.heading2: (strings.heading(2), '2'),
+        BlockType.heading3: (strings.heading(3), '3'),
+        BlockType.codeBlock: (strings.codeBlock, 'C'),
+        BlockType.caption: (strings.caption, null),
+      };
 
   @override
   Widget build(BuildContext context) {
-    final strings = EditorStrings.of(context);
+    final strings = PureEditorStrings.of(context);
     final labels = _labels(strings);
     final types = controller.editor.selectedBlocks.map((b) => b.type).toSet();
     final current = types.length == 1 ? types.single : null;
@@ -730,7 +731,7 @@ class _ColorMenu extends StatefulWidget {
     required this.colors,
   });
 
-  final EditorController controller;
+  final PureEditorController controller;
   final FocusNode? editorFocusNode;
 
   /// [MarkType.textColor] or [MarkType.highlight].
@@ -764,7 +765,7 @@ class _ColorMenuState extends State<_ColorMenu> {
     final scheme = theme.colorScheme;
     final (:mark, :mixed) = widget.controller.editor.markOfType(widget.type);
     final current = mark?.rgb;
-    final strings = EditorStrings.of(context);
+    final strings = PureEditorStrings.of(context);
     return MenuAnchor(
       controller: _menu,
       alignmentOffset: const Offset(0, 6),
@@ -913,32 +914,32 @@ class _Swatch extends StatelessWidget {
 class _AlignmentMenu extends StatelessWidget {
   const _AlignmentMenu({required this.controller, this.editorFocusNode});
 
-  final EditorController controller;
+  final PureEditorController controller;
   final FocusNode? editorFocusNode;
 
   static final _options = [
     (
       BlockAlignment.left,
       Icons.format_align_left,
-      (EditorStrings s) => s.alignLeft,
+      (PureEditorStrings s) => s.alignLeft,
       LogicalKeyboardKey.keyL,
     ),
     (
       BlockAlignment.center,
       Icons.format_align_center,
-      (EditorStrings s) => s.center,
+      (PureEditorStrings s) => s.center,
       LogicalKeyboardKey.keyE,
     ),
     (
       BlockAlignment.right,
       Icons.format_align_right,
-      (EditorStrings s) => s.alignRight,
+      (PureEditorStrings s) => s.alignRight,
       LogicalKeyboardKey.keyR,
     ),
     (
       BlockAlignment.justify,
       Icons.format_align_justify,
-      (EditorStrings s) => s.justify,
+      (PureEditorStrings s) => s.justify,
       LogicalKeyboardKey.keyJ,
     ),
   ];
@@ -949,7 +950,7 @@ class _AlignmentMenu extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final current = editor.alignment;
     final enabled = editor.selectedBlocks.isNotEmpty;
-    final strings = EditorStrings.of(context);
+    final strings = PureEditorStrings.of(context);
     return MenuAnchor(
       alignmentOffset: const Offset(0, 6),
       style: MenuStyle(
@@ -1016,7 +1017,7 @@ class _TableMenu extends StatefulWidget {
     this.borderColors = const [],
   });
 
-  final EditorController controller;
+  final PureEditorController controller;
   final FocusNode? editorFocusNode;
   final List<Color> cellColors;
   final List<Color> borderColors;
@@ -1053,7 +1054,7 @@ class _TableMenuState extends State<_TableMenu> {
           TextButton.icon(
             key: const ValueKey('cell-color-none'),
             icon: const Icon(Icons.block, size: 18),
-            label: Text(EditorStrings.of(context).noColour),
+            label: Text(PureEditorStrings.of(context).noColour),
             onPressed: () => pick(null),
           ),
           const SizedBox(height: 4),
@@ -1078,7 +1079,7 @@ class _TableMenuState extends State<_TableMenu> {
     }
 
     final colors = Theme.of(context).colorScheme;
-    final strings = EditorStrings.of(context);
+    final strings = PureEditorStrings.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
       child: Column(
@@ -1155,7 +1156,7 @@ class _TableMenuState extends State<_TableMenu> {
     final table = editor.selectedTable;
     final inCell = editor.selectedCell != null;
     final colors = Theme.of(context).colorScheme;
-    final strings = EditorStrings.of(context);
+    final strings = PureEditorStrings.of(context);
 
     MenuItemButton item(
       IconData icon,
@@ -1417,8 +1418,8 @@ class _CornerChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Tooltip(
     message: radius == 0
-        ? EditorStrings.of(context).squareCorners
-        : EditorStrings.of(context).roundCorners(radius.toInt()),
+        ? PureEditorStrings.of(context).squareCorners
+        : PureEditorStrings.of(context).roundCorners(radius.toInt()),
     child: InkWell(
       borderRadius: BorderRadius.circular(6),
       onTap: onTap,
@@ -1530,7 +1531,9 @@ class _TableSizePickerState extends State<_TableSizePicker> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            EditorStrings.of(context).tableSize(_pickedRows, _pickedColumns),
+            PureEditorStrings.of(
+              context,
+            ).tableSize(_pickedRows, _pickedColumns),
             style: Theme.of(context).textTheme.labelLarge,
           ),
           const SizedBox(height: 8),
@@ -1596,16 +1599,16 @@ class _Separator extends StatelessWidget {
 /// get `https://` added.
 Future<void> showLinkDialog(
   BuildContext context,
-  EditorController controller, {
+  PureEditorController controller, {
   FocusNode? refocus,
 }) async {
   final editor = controller.editor;
   final current = editor.linkAtSelection;
   // The dialog opens above the app: it gets the texts of where it opens.
-  final strings = EditorStrings.of(context);
+  final strings = PureEditorStrings.of(context);
   final result = await showDialog<_LinkResult>(
     context: context,
-    builder: (context) => EditorStringsScope(
+    builder: (context) => PureEditorStringsScope(
       strings: strings,
       child: _LinkDialog(initial: current),
     ),
@@ -1646,7 +1649,7 @@ class _LinkDialogState extends State<_LinkDialog> {
 
   void _apply() {
     var input = _text.text.trim();
-    final strings = EditorStrings.of(context);
+    final strings = PureEditorStrings.of(context);
     if (input.isEmpty) {
       setState(() => _error = strings.enterLinkAddress);
       return;
@@ -1666,7 +1669,7 @@ class _LinkDialogState extends State<_LinkDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final strings = EditorStrings.of(context);
+    final strings = PureEditorStrings.of(context);
     return EditorDialog(
       title: widget.initial == null ? strings.addLink : strings.editLink,
       content: EditorField(

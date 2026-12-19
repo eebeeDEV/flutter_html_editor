@@ -23,7 +23,7 @@ class BlockFrame extends StatelessWidget {
 
   /// The block's text style, so the list marker lines up with the text.
   final TextStyle textStyle;
-  final EditorStyles styles;
+  final PureEditorStyles styles;
   final Widget child;
 
   /// Number of a numbered list item.

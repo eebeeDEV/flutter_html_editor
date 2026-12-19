@@ -16,44 +16,44 @@ export 'strings/editor_strings_nl.dart';
 /// Every text the editor shows: toolbar tooltips and menus, the find bar,
 /// the picture bar and the link and image dialogs.
 ///
-/// English ([EnglishEditorStrings]) is used unless the app provides
+/// English ([PureEditorStringsEn]) is used unless the app provides
 /// others, in one of two ways:
 ///
-/// * Add [EditorStrings.delegate] to the app's `localizationsDelegates`:
+/// * Add [PureEditorStrings.delegate] to the app's `localizationsDelegates`:
 ///   it picks the editor's own translations (English, Dutch, French,
 ///   German, Spanish, Italian) from the app's locale.
-/// * Or put an [EditorStringsScope] above the editor and its toolbar, with
-///   a class of the app's own: extend [EnglishEditorStrings] to change a
-///   few texts, or implement [EditorStrings] for a whole language (the
+/// * Or put an [PureEditorStringsScope] above the editor and its toolbar, with
+///   a class of the app's own: extend [PureEditorStringsEn] to change a
+///   few texts, or implement [PureEditorStrings] for a whole language (the
 ///   compiler then lists every text still missing).
 ///
 /// The text field's own menu (Cut, Copy, Paste) comes from Flutter's
 /// `MaterialLocalizations`, as in any Flutter app.
-abstract class EditorStrings {
-  const EditorStrings();
+abstract class PureEditorStrings {
+  const PureEditorStrings();
 
-  /// The strings for [context]: from the nearest [EditorStringsScope],
+  /// The strings for [context]: from the nearest [PureEditorStringsScope],
   /// else from the app's localizations ([delegate]), else English.
-  static EditorStrings of(BuildContext context) =>
+  static PureEditorStrings of(BuildContext context) =>
       context
-          .dependOnInheritedWidgetOfExactType<EditorStringsScope>()
+          .dependOnInheritedWidgetOfExactType<PureEditorStringsScope>()
           ?.strings ??
-      Localizations.of<EditorStrings>(context, EditorStrings) ??
-      const EnglishEditorStrings();
+      Localizations.of<PureEditorStrings>(context, PureEditorStrings) ??
+      const PureEditorStringsEn();
 
   /// For `MaterialApp.localizationsDelegates`: the editor's own
   /// translations, chosen by the app's locale (English otherwise).
-  static const LocalizationsDelegate<EditorStrings> delegate =
-      _EditorStringsDelegate();
+  static const LocalizationsDelegate<PureEditorStrings> delegate =
+      _PureEditorStringsDelegate();
 
   /// The editor's own translations, by language code.
-  static const Map<String, EditorStrings> builtIn = {
-    'en': EnglishEditorStrings(),
-    'nl': DutchEditorStrings(),
-    'fr': FrenchEditorStrings(),
-    'de': GermanEditorStrings(),
-    'es': SpanishEditorStrings(),
-    'it': ItalianEditorStrings(),
+  static const Map<String, PureEditorStrings> builtIn = {
+    'en': PureEditorStringsEn(),
+    'nl': PureEditorStringsNl(),
+    'fr': PureEditorStringsFr(),
+    'de': PureEditorStringsDe(),
+    'es': PureEditorStringsEs(),
+    'it': PureEditorStringsIt(),
   };
 
   // Shared.
@@ -200,8 +200,8 @@ abstract class EditorStrings {
   String replaced(int count);
 }
 
-class EnglishEditorStrings extends EditorStrings {
-  const EnglishEditorStrings();
+class PureEditorStringsEn extends PureEditorStrings {
+  const PureEditorStringsEn();
 
   @override
   String get cancel => 'Cancel';
@@ -442,22 +442,23 @@ class EnglishEditorStrings extends EditorStrings {
 /// Gives the editor, its toolbar and find bar below it [strings] instead
 /// of the app's localizations. The link and image dialogs take them from
 /// where they are opened, so they follow too.
-class EditorStringsScope extends InheritedWidget {
-  const EditorStringsScope({
+class PureEditorStringsScope extends InheritedWidget {
+  const PureEditorStringsScope({
     super.key,
     required this.strings,
     required super.child,
   });
 
-  final EditorStrings strings;
+  final PureEditorStrings strings;
 
   @override
-  bool updateShouldNotify(EditorStringsScope oldWidget) =>
+  bool updateShouldNotify(PureEditorStringsScope oldWidget) =>
       strings != oldWidget.strings;
 }
 
-class _EditorStringsDelegate extends LocalizationsDelegate<EditorStrings> {
-  const _EditorStringsDelegate();
+class _PureEditorStringsDelegate
+    extends LocalizationsDelegate<PureEditorStrings> {
+  const _PureEditorStringsDelegate();
 
   // Every locale: one the editor doesn't know gets English, rather than
   // Flutter's warning that nothing loaded.
@@ -465,10 +466,11 @@ class _EditorStringsDelegate extends LocalizationsDelegate<EditorStrings> {
   bool isSupported(Locale locale) => true;
 
   @override
-  Future<EditorStrings> load(Locale locale) => SynchronousFuture(
-    EditorStrings.builtIn[locale.languageCode] ?? const EnglishEditorStrings(),
+  Future<PureEditorStrings> load(Locale locale) => SynchronousFuture(
+    PureEditorStrings.builtIn[locale.languageCode] ??
+        const PureEditorStringsEn(),
   );
 
   @override
-  bool shouldReload(_EditorStringsDelegate old) => false;
+  bool shouldReload(_PureEditorStringsDelegate old) => false;
 }

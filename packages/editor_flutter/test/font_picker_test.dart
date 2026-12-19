@@ -5,11 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'editor_view_test.dart' show sendDelta;
 
 void main() {
-  late EditorController controller;
+  late PureEditorController controller;
   late FocusNode focus;
 
   Future<void> pumpEditor(WidgetTester tester, String text) async {
-    controller = EditorController.fromPlainText(text);
+    controller = PureEditorController.fromPlainText(text);
     focus = FocusNode();
     addTearDown(focus.dispose);
     await tester.pumpWidget(
@@ -17,9 +17,9 @@ void main() {
         home: Scaffold(
           body: Column(
             children: [
-              EditorToolbar(controller: controller, editorFocusNode: focus),
+              PureEditorToolbar(controller: controller, editorFocusNode: focus),
               Expanded(
-                child: EditorView(
+                child: PureEditor(
                   controller: controller,
                   focusNode: focus,
                   autofocus: true,
@@ -110,7 +110,7 @@ void main() {
 
     final content =
         (controller.document.blocks.single as ParagraphBlock).content;
-    final span = const EditorStyles().buildSpan(content, const TextStyle());
+    final span = const PureEditorStyles().buildSpan(content, const TextStyle());
     final spans = <TextSpan>[];
     span.visitChildren((s) {
       spans.add(s as TextSpan);

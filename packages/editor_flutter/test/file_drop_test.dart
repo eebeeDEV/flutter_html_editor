@@ -12,7 +12,7 @@ final _png = base64Decode(
 );
 
 void main() {
-  late EditorController controller;
+  late PureEditorController controller;
 
   Future<void> pumpEditor(
     WidgetTester tester, {
@@ -20,7 +20,7 @@ void main() {
     FutureOr<String?> Function(DroppedFile)? onImageDropped,
     int maxBytes = 10 * 1024 * 1024,
   }) async {
-    controller = EditorController(
+    controller = PureEditorController(
       document: Document([
         ParagraphBlock(id: 'a', text: 'Hello world'),
         ParagraphBlock(id: 'b', text: 'Second line'),
@@ -35,7 +35,7 @@ void main() {
             children: [
               const SizedBox(height: 100, child: Text('Above')),
               Expanded(
-                child: EditorView(
+                child: PureEditor(
                   controller: controller,
                   imageProvider: (_) => null,
                   onImageDropped: onImageDropped,
