@@ -1,6 +1,8 @@
 import 'package:editor_core/editor_core.dart';
 import 'package:flutter/foundation.dart';
 
+import 'find_controller.dart';
+
 /// Connects an [Editor] from `editor_core` to Flutter's [ChangeNotifier], so
 /// widgets (the editor view, a toolbar, an undo button) can listen to it.
 ///
@@ -23,6 +25,9 @@ class EditorController extends ChangeNotifier {
 
   final Editor editor;
 
+  /// Find and replace in this editor's document.
+  late final FindController find = FindController(editor);
+
   /// The current document as HTML; see `serializeHtml`.
   String toHtml() => serializeHtml(editor.document);
 
@@ -32,6 +37,7 @@ class EditorController extends ChangeNotifier {
   @override
   void dispose() {
     editor.removeListener(notifyListeners);
+    find.dispose();
     super.dispose();
   }
 }

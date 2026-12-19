@@ -6,6 +6,7 @@ library;
 export 'src/block.dart';
 export 'src/document.dart';
 export 'src/editor.dart';
+export 'src/find.dart';
 export 'src/history.dart';
 export 'src/html/entities.dart' show decodeEntities;
 export 'src/html/html_parser.dart';

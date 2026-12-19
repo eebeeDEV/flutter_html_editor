@@ -225,7 +225,7 @@ class _EditorToolbarState extends State<EditorToolbar>
 
   Widget _buttons() => ExcludeFocus(
     child: ListenableBuilder(
-      listenable: controller,
+      listenable: Listenable.merge([controller, controller.find]),
       builder: (context, _) {
         final editor = controller.editor;
         Widget mark(IconData icon, String label, String keys, Mark m) =>
@@ -366,6 +366,15 @@ class _EditorToolbarState extends State<EditorToolbar>
             icon: Icons.format_clear,
             tooltip: 'Clear formatting (${_shortcut(r'\')})',
             onPressed: editor.clearFormatting,
+          ),
+          _ToolbarButton(
+            key: const ValueKey('toolbar-find'),
+            icon: Icons.search,
+            tooltip: 'Find and replace (${_shortcut('F')})',
+            active: controller.find.isOpen,
+            onPressed: () => controller.find.isOpen
+                ? controller.find.close()
+                : controller.find.open(),
           ),
         ];
         if (_collapsed) {
