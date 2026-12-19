@@ -83,6 +83,7 @@ class PureEditorToolbar extends StatefulWidget {
     PureEditorTool.outdent,
     PureEditorTool.indent,
     PureEditorTool.alignment,
+    PureEditorTool.textDirection,
     PureEditorTool.separator,
     PureEditorTool.link,
     PureEditorTool.image,
@@ -527,6 +528,18 @@ class _PureEditorToolbarState extends State<PureEditorToolbar>
         controller: controller,
         editorFocusNode: editorFocusNode,
         icons: icons,
+      ),
+      PureEditorTool.textDirection => _ToolbarButton(
+        key: const ValueKey('toolbar-text-direction'),
+        icon: icons.textDirection,
+        tooltip: strings.rightToLeft,
+        active: editor.direction == BlockDirection.rtl,
+        onPressed: editor.selectedBlocks.isEmpty
+            ? null
+            : () {
+                editor.toggleDirection();
+                editorFocusNode?.requestFocus();
+              },
       ),
       PureEditorTool.link => _ToolbarButton(
         icon: icons.link,
@@ -1125,6 +1138,12 @@ class _AlignmentMenu extends StatelessWidget {
     final editor = controller.editor;
     final scheme = Theme.of(context).colorScheme;
     final current = editor.alignment;
+    // The start side shows as left, or right in right-to-left text.
+    final shown = current == BlockAlignment.start
+        ? (editor.direction == BlockDirection.rtl
+              ? BlockAlignment.right
+              : BlockAlignment.left)
+        : current;
     final enabled = editor.selectedBlocks.isNotEmpty;
     final strings = PureEditorStrings.of(context);
     return MenuAnchor(
@@ -1165,7 +1184,7 @@ class _AlignmentMenu extends StatelessWidget {
                 label(strings),
                 softWrap: false,
                 style: TextStyle(
-                  fontWeight: alignment == current ? FontWeight.w700 : null,
+                  fontWeight: alignment == shown ? FontWeight.w700 : null,
                 ),
               ),
             ),
@@ -1174,10 +1193,10 @@ class _AlignmentMenu extends StatelessWidget {
       builder: (context, menu, child) => _ToolbarButton(
         key: const ValueKey('toolbar-align'),
         icon: _options
-            .firstWhere((o) => o.$1 == (current ?? BlockAlignment.left))
+            .firstWhere((o) => o.$1 == (shown ?? BlockAlignment.left))
             .$2,
         tooltip: strings.alignment,
-        active: current != null && current != BlockAlignment.left,
+        active: current != null && current != BlockAlignment.start,
         onPressed: enabled
             ? () => menu.isOpen ? menu.close() : menu.open()
             : null,

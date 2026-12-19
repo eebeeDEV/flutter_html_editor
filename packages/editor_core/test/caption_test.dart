@@ -110,7 +110,7 @@ void main() {
     e.editCaption('img');
     e.insertText('A cat');
     e.updateImage('img', align: ImageAlign.left);
-    expect(e.captionOf('img')!.format.alignment, BlockAlignment.left);
+    expect(e.captionOf('img')!.format.alignment, BlockAlignment.start);
     e.undo();
     expect(e.document.image('img').align, ImageAlign.center);
     expect(e.captionOf('img')!.format.alignment, BlockAlignment.center);

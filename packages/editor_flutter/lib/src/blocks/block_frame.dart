@@ -48,14 +48,16 @@ class BlockFrame extends StatelessWidget {
     final type = format.type;
     if (type.isList) {
       return Padding(
-        padding: EdgeInsets.only(left: format.indent * styles.listIndent),
+        padding: EdgeInsetsDirectional.only(
+          start: format.indent * styles.listIndent,
+        ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
               width: styles.listMarkerWidth,
               child: Padding(
-                padding: const EdgeInsets.only(right: 6),
+                padding: const EdgeInsetsDirectional.only(end: 6),
                 child: type == BlockType.checkList
                     ? Semantics(
                         container: true,
@@ -74,7 +76,7 @@ class BlockFrame extends StatelessWidget {
                         child: Text(
                           styles.listMarker(type, format.indent, ordinal),
                           style: textStyle,
-                          textAlign: TextAlign.right,
+                          textAlign: TextAlign.end,
                           maxLines: 1,
                           softWrap: false,
                           overflow: TextOverflow.visible,
@@ -89,10 +91,10 @@ class BlockFrame extends StatelessWidget {
     }
     return switch (type) {
       BlockType.quote => Container(
-        padding: const EdgeInsets.only(left: 14),
+        padding: const EdgeInsetsDirectional.only(start: 14),
         decoration: BoxDecoration(
-          border: Border(
-            left: BorderSide(color: styles.quoteBorderColor, width: 3),
+          border: BorderDirectional(
+            start: BorderSide(color: styles.quoteBorderColor, width: 3),
           ),
         ),
         child: child,
@@ -123,7 +125,7 @@ class BlockFrame extends StatelessWidget {
 }
 
 /// A checklist item's box, as high as its first line of text and at the
-/// right of the marker column. The editor view handles clicks on it.
+/// end of the marker column (next to the text). The editor view handles clicks on it.
 class _CheckBox extends StatelessWidget {
   const _CheckBox({
     required this.checked,
@@ -143,7 +145,7 @@ class _CheckBox extends StatelessWidget {
     return SizedBox(
       height: MediaQuery.textScalerOf(context).scale(lineHeight),
       child: Align(
-        alignment: Alignment.centerRight,
+        alignment: AlignmentDirectional.centerEnd,
         child: CustomPaint(
           size: Size.square(side),
           painter: _CheckBoxPainter(

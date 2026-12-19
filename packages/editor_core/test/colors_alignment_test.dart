@@ -158,7 +158,7 @@ void main() {
         p('b', 'two', const BlockFormat(BlockType.bulletList, 1)),
         p('c', 'three'),
       ], range('a', 1, 'b', 1));
-      expect(e.alignment, BlockAlignment.left);
+      expect(e.alignment, BlockAlignment.start);
       e.setAlignment(BlockAlignment.center);
       expect(e.document.paragraph('a').format, center);
       expect(
@@ -171,7 +171,7 @@ void main() {
       expect(e.alignment, isNull);
       e.undo();
       expect(e.document.paragraph('a').format, BlockFormat.paragraph);
-      expect(e.document.paragraph('b').format.alignment, BlockAlignment.left);
+      expect(e.document.paragraph('b').format.alignment, BlockAlignment.start);
     });
 
     test('changing the block type or indent keeps the alignment', () {
@@ -279,7 +279,7 @@ void main() {
       expect(blocks.map((b) => b.format.alignment), [
         BlockAlignment.right,
         BlockAlignment.center,
-        BlockAlignment.left, // code blocks stay left-aligned
+        BlockAlignment.start, // code blocks keep the start side
       ]);
     });
   });

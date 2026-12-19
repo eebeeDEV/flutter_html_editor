@@ -71,6 +71,9 @@ if (ready) {
 }</code></pre>
 <p>Emoji and flags such as 👩‍💻 🇳🇱 👍🏽 and accented letters count as one character for the arrow keys and Backspace.</p>
 <p>Superscript and subscript: E = mc<sup>2</sup>, H<sub>2</sub>O (Cmd/Ctrl+. and Cmd/Ctrl+,)</p>
+<p>Hebrew and Arabic run right to left by themselves; the toolbar's direction button switches any line:</p>
+<p>שלום עולם! זו שורה מימין לשמאל.</p>
+<ul dir="rtl"><li>مرحبا بالعالم</li><li>פריט שני</li></ul>
 <p>Type --- and press Enter for a horizontal line:</p>
 <hr>
 <h2>Colours and alignment</h2>

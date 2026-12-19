@@ -85,7 +85,8 @@ void _writeBlocks(StringBuffer out, List<Block> blocks) {
       case ParagraphBlock(:final type, :final indent, :final content):
         if (type != group) closeGroup();
         if (!type.isList) closeLists(0);
-        final align = _alignStyle(block.format.alignment);
+        final align =
+            '${_dirAttribute(block)}${_alignStyle(block.format.alignment)}';
         switch (type) {
           case BlockType.paragraph:
             out.write('<p$align>${_inline(content)}</p>\n');
@@ -163,10 +164,21 @@ void _writeBlocks(StringBuffer out, List<Block> blocks) {
   closeLists(0);
 }
 
-/// ` style="text-align: …"`, or nothing for left.
-String _alignStyle(BlockAlignment alignment) => alignment == BlockAlignment.left
+/// ` style="text-align: …"`, or nothing for the start side.
+String _alignStyle(BlockAlignment alignment) =>
+    alignment == BlockAlignment.start
     ? ''
     : ' style="text-align: ${alignment.name}"';
+
+/// ` dir="rtl"` or ` dir="ltr"` for a block with a set direction, and
+/// ` dir="auto"` for one whose right-to-left text decides it (so browsers
+/// show it the same way); nothing otherwise.
+String _dirAttribute(ParagraphBlock block) => switch (block.format.direction) {
+  BlockDirection.rtl => ' dir="rtl"',
+  BlockDirection.ltr => ' dir="ltr"',
+  BlockDirection.auto =>
+    strongDirectionOf(block.text) == BlockDirection.rtl ? ' dir="auto"' : '',
+};
 
 class _OpenList {
   _OpenList(this.tag, this.type);

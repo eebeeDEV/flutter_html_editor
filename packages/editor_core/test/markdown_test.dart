@@ -121,7 +121,7 @@ void main() {
       expect(text(2, 2), '');
       expect(
         [align(1, 0), align(1, 1), align(1, 2)],
-        [BlockAlignment.left, BlockAlignment.center, BlockAlignment.right],
+        [BlockAlignment.start, BlockAlignment.center, BlockAlignment.right],
       );
     });
 

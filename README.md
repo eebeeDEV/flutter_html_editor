@@ -287,6 +287,16 @@ to it.
     Tab picks, Escape closes; click or tap works too. `PureEditor`'s
     `slashMenu: false` turns it off and `slashCommands` adds the app's own
     `PureEditorSlashCommand`s.
+31. ✅ Right-to-left text (Hebrew, Arabic): each paragraph runs its own
+    way, decided by its first letter or set with the toolbar's direction
+    button (or "/rtl"); empty lines follow the app's `Directionality`.
+    Right-to-left lines start at the right, with list markers, checkboxes,
+    nesting and quote bars mirrored, and the arrow keys move the way the
+    text runs. HTML `dir` (also inherited from a `<div dir="rtl">`) and CSS
+    `direction` are read; `dir="rtl"`/`"ltr"` is written, and `dir="auto"`
+    for right-to-left text that sets nothing. The default alignment is now
+    `BlockAlignment.start` (the side the text starts on); `left` and `right`
+    are explicit.
 
 ## Known gaps
 

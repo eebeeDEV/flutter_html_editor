@@ -204,7 +204,8 @@ class _BlockWriter {
 
   /// Whether a text block has something only HTML can say.
   bool _needsHtml(ParagraphBlock block) =>
-      block.format.alignment != BlockAlignment.left &&
+      (block.format.alignment != BlockAlignment.start ||
+          block.format.direction != BlockDirection.auto) &&
       block.type != BlockType.codeBlock;
 
   String _inline(InlineText content) =>
@@ -251,14 +252,15 @@ class _BlockWriter {
       if (table.isCovered(r, c)) continue;
       for (final block in table.cellAt(r, c).blocks) {
         if (block is! ParagraphBlock) continue;
-        final a = block.format.alignment == BlockAlignment.justify
-            ? BlockAlignment.left
-            : block.format.alignment;
+        final a = switch (block.format.alignment) {
+          BlockAlignment.justify || BlockAlignment.left => BlockAlignment.start,
+          final other => other,
+        };
         if (align != null && a != align) return null;
         align = a;
       }
     }
-    return align ?? BlockAlignment.left;
+    return align ?? BlockAlignment.start;
   }
 
   /// A GitHub table: the first row is its header (Markdown tables always

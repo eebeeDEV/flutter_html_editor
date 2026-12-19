@@ -106,6 +106,9 @@ class PureEditorStringsEs extends PureEditorStrings {
   String get alignRight => 'Alinear a la derecha';
   @override
   String get justify => 'Justificar';
+
+  @override
+  String get rightToLeft => 'Texto de derecha a izquierda';
   @override
   String get insertTable => 'Insertar tabla';
   @override

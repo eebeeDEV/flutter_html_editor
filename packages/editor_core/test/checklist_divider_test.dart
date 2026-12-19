@@ -8,7 +8,12 @@ ParagraphBlock item(String id, String text, {bool checked = false}) =>
     ParagraphBlock(
       id: id,
       text: text,
-      format: BlockFormat(BlockType.checkList, 0, BlockAlignment.left, checked),
+      format: BlockFormat(
+        BlockType.checkList,
+        0,
+        BlockAlignment.start,
+        checked,
+      ),
     );
 
 Editor editorWith(List<Block> blocks, DocSelection selection) =>
@@ -41,7 +46,7 @@ void main() {
       const ticked = BlockFormat(
         BlockType.checkList,
         1,
-        BlockAlignment.left,
+        BlockAlignment.start,
         true,
       );
       expect(ticked.copyWith(type: BlockType.bulletList).checked, isFalse);

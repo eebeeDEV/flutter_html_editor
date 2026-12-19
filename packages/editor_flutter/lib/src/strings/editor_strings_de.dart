@@ -106,6 +106,9 @@ class PureEditorStringsDe extends PureEditorStrings {
   String get alignRight => 'Rechtsbündig';
   @override
   String get justify => 'Blocksatz';
+
+  @override
+  String get rightToLeft => 'Text von rechts nach links';
   @override
   String get insertTable => 'Tabelle einfügen';
   @override

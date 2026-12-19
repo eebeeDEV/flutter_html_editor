@@ -61,6 +61,10 @@ enum PureEditorTool implements PureEditorToolbarItem {
 
   /// The alignment menu.
   alignment,
+
+  /// Switches the paragraph between left to right and right to left
+  /// (Hebrew, Arabic); pressed while it runs right to left.
+  textDirection,
   link,
   image,
 
@@ -162,6 +166,7 @@ class PureEditorToolbarIcons {
     this.alignCenter = const Icon(Icons.format_align_center),
     this.alignRight = const Icon(Icons.format_align_right),
     this.justify = const Icon(Icons.format_align_justify),
+    this.textDirection = const Icon(Icons.format_textdirection_r_to_l),
     this.link = const Icon(Icons.link),
     this.image = const Icon(Icons.image_outlined),
     this.table = const Icon(Icons.table_chart_outlined),
@@ -199,6 +204,7 @@ class PureEditorToolbarIcons {
   final Widget alignCenter;
   final Widget alignRight;
   final Widget justify;
+  final Widget textDirection;
   final Widget link;
   final Widget image;
   final Widget table;

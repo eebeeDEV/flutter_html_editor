@@ -54,8 +54,9 @@ final class BlockFormat {
   const BlockFormat(
     this.type, [
     this.indent = 0,
-    this.alignment = BlockAlignment.left,
+    this.alignment = BlockAlignment.start,
     this.checked = false,
+    this.direction = BlockDirection.auto,
   ]) : assert(!checked || type == BlockType.checkList);
 
   static const paragraph = BlockFormat(BlockType.paragraph);
@@ -74,6 +75,19 @@ final class BlockFormat {
   /// Whether a checklist item is ticked. Always false for other types.
   final bool checked;
 
+  /// Which way the text runs: left to right, right to left (Hebrew,
+  /// Arabic), or [BlockDirection.auto], decided by the first letter.
+  final BlockDirection direction;
+
+  /// [direction] for a block with [text]: [fallback] when auto and no
+  /// letter decides (an empty line, only digits).
+  BlockDirection resolveDirection(
+    String text, [
+    BlockDirection fallback = BlockDirection.ltr,
+  ]) => direction != BlockDirection.auto
+      ? direction
+      : strongDirectionOf(text) ?? fallback;
+
   /// A copy with the given parts replaced. Changing the type keeps the
   /// alignment, so a centered paragraph stays centered as a heading; a
   /// type other than a checklist item is never [checked].
@@ -82,6 +96,7 @@ final class BlockFormat {
     int? indent,
     BlockAlignment? alignment,
     bool? checked,
+    BlockDirection? direction,
   }) {
     final newType = type ?? this.type;
     return BlockFormat(
@@ -89,6 +104,7 @@ final class BlockFormat {
       indent ?? this.indent,
       alignment ?? this.alignment,
       newType == BlockType.checkList && (checked ?? this.checked),
+      direction ?? this.direction,
     );
   }
 
@@ -98,21 +114,74 @@ final class BlockFormat {
       other.type == type &&
       other.indent == indent &&
       other.alignment == alignment &&
-      other.checked == checked;
+      other.checked == checked &&
+      other.direction == direction;
 
   @override
-  int get hashCode => Object.hash(type, indent, alignment, checked);
+  int get hashCode => Object.hash(type, indent, alignment, checked, direction);
 
   @override
   String toString() {
     var base = indent == 0 ? type.name : '${type.name}[$indent]';
     if (checked) base = '$base checked';
-    return alignment == BlockAlignment.left ? base : '$base ${alignment.name}';
+    if (direction != BlockDirection.auto) base = '$base ${direction.name}';
+    return alignment == BlockAlignment.start ? base : '$base ${alignment.name}';
   }
 }
 
 /// How a text block's lines sit horizontally (CSS `text-align`).
-enum BlockAlignment { left, center, right, justify }
+/// [start] is the side the text starts on: left, or right in a
+/// right-to-left block.
+enum BlockAlignment {
+  start,
+  left,
+  center,
+  right,
+  justify;
+
+  /// The same alignment, with [left] or [right] given as [start] when that
+  /// is the side text in [direction] starts on.
+  BlockAlignment normalizedFor(BlockDirection direction) => switch (this) {
+    left when direction != BlockDirection.rtl => start,
+    right when direction == BlockDirection.rtl => start,
+    _ => this,
+  };
+}
+
+/// Which way a text block runs (HTML `dir`).
+enum BlockDirection {
+  /// Decided by the block's first letter, as HTML's `dir="auto"`.
+  auto,
+
+  /// Left to right.
+  ltr,
+
+  /// Right to left: Hebrew, Arabic, Persian, Urdu...
+  rtl,
+}
+
+/// The direction of the first letter in [text] that has one: rtl for
+/// Hebrew, Arabic and other right-to-left scripts, ltr for other letters,
+/// null if there is none (empty, digits, punctuation, emoji).
+BlockDirection? strongDirectionOf(String text) {
+  for (final rune in text.runes) {
+    if (_isRtl(rune)) return BlockDirection.rtl;
+    if (rune < 0x41) continue;
+    if (_letter.hasMatch(String.fromCharCode(rune))) return BlockDirection.ltr;
+  }
+  return null;
+}
+
+final _letter = RegExp(r'\p{L}', unicode: true);
+
+/// Hebrew, Arabic, Syriac, Thaana, NKo, Samaritan, Mandaic and their
+/// presentation forms, and the historic right-to-left scripts.
+bool _isRtl(int rune) =>
+    (rune >= 0x0590 && rune <= 0x08FF) ||
+    (rune >= 0xFB1D && rune <= 0xFDFF) ||
+    (rune >= 0xFE70 && rune <= 0xFEFF) ||
+    (rune >= 0x10800 && rune <= 0x10FFF) ||
+    (rune >= 0x1E800 && rune <= 0x1EFFF);
 
 /// A block of formatted text: a paragraph, heading, list item, quote line
 /// or code line, depending on its [format].
@@ -134,6 +203,11 @@ final class ParagraphBlock extends Block {
 
   /// Whether this is a ticked checklist item.
   bool get checked => format.checked;
+
+  /// Which way this block's text runs: its format's direction, or the
+  /// first letter's; [fallback] if none decides.
+  BlockDirection directionOr([BlockDirection fallback = BlockDirection.ltr]) =>
+      format.resolveDirection(text, fallback);
 
   /// Plain text without formatting.
   String get text => content.text;
@@ -750,8 +824,7 @@ final class TableBlock extends Block {
   /// A copy with the cell that has [cell]'s id replaced by [cell].
   TableBlock withCell(TableBlockCell cell) => copyWith(
     rows: [
-      for (final row in rows)
-        [for (final c in row) c.id == cell.id ? cell : c],
+      for (final row in rows) [for (final c in row) c.id == cell.id ? cell : c],
     ],
   );
 
