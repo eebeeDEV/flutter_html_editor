@@ -105,6 +105,13 @@ to it.
     (the freed cells share it) and copied. HTML: `background-color` on
     `<td>`/`<th>`; in, also `bgcolor`, the `background` shorthand, class
     rules and a row's colour for its cells; white counts as none.
+11. ✅ Text handling: the caret, Backspace, Delete and selections treat a
+    user-perceived character as one (Unicode grapheme clusters, UAX #29):
+    flags, emoji with skin tones, ZWJ sequences and keycaps, letters with
+    combining accents, Hangul jamo, CR LF. The core does it itself
+    (`grapheme.dart`, its table generated from Unicode 15.1 data). An input
+    method's composition (Chinese, Japanese, Korean, dead-key accents) is
+    one undo step per committed word (`EditKind.composing`).
 
 ## Known gaps
 
@@ -125,9 +132,10 @@ to it.
 - Word movement treats letters, digits and `_` as word characters; it does
   not use the platform's word-break rules (for example for Thai or
   Japanese). Line keys use the text layout.
-- Grapheme clusters (flags, ZWJ emoji, combining accents) are not yet treated
-  as one character; surrogate pairs are.
-- IME composition steps are recorded in undo history individually.
+- Indic conjuncts joined by a virama (rule GB9c of UAX #29) are still
+  several characters to the caret and Backspace; the emoji list behind ZWJ
+  sequences is approximate. Backspace removes a whole accented letter,
+  not just its accent.
 - Up/down and hit-testing only see paragraphs currently laid out by the list.
 - Code blocks are always left-aligned. Colours are plain RGB: no
   transparency, and the default text colour follows the editor's style.

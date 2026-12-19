@@ -43,6 +43,7 @@ at the start of a line, or use the toolbar:</p>
 if (ready) {
   ship();
 }</code></pre>
+<p>Emoji and flags such as 👩‍💻 🇳🇱 👍🏽 and accented letters count as one character for the arrow keys and Backspace.</p>
 <h2>Colours and alignment</h2>
 <p>Text can be <span style="color: #c62828">red</span>, <span style="color: #1565c0">blue</span> or <span style="background-color: #fff59d">highlighted</span>, with the two buttons after inline code.</p>
 <p style="text-align: center">This line is centered (Cmd/Ctrl+Shift+E).</p>

@@ -7,6 +7,10 @@ import 'transaction.dart';
 /// group starts when the kind of edit changes, when the caret moved in
 /// between, after a pause longer than [groupWindow], after [breakGroup], or
 /// when a word ends (typing a space after a non-space), like most editors.
+///
+/// The steps of an input method's composition ([EditKind.composing]) are
+/// one undo step until [endComposition], whatever the pauses or caret
+/// moves in between.
 final class UndoHistory {
   UndoHistory({
     this.groupWindow = const Duration(seconds: 1),
@@ -20,6 +24,9 @@ final class UndoHistory {
   final List<Transaction> _redo = [];
   DateTime? _lastRecordedAt;
   bool _groupBroken = true;
+
+  /// A composition is being recorded: its next step joins the last one.
+  bool _composing = false;
 
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
@@ -38,6 +45,14 @@ final class UndoHistory {
     }
     _lastRecordedAt = now;
     _groupBroken = false;
+    _composing = transaction.kind == EditKind.composing;
+  }
+
+  /// The input method committed (or cancelled) its text: the next edit
+  /// starts a new undo step.
+  void endComposition() {
+    _composing = false;
+    _groupBroken = true;
   }
 
   /// Ends the current group; the next edit starts a new undo step.
@@ -49,6 +64,7 @@ final class UndoHistory {
     final t = _undo.removeLast();
     _redo.add(t);
     _groupBroken = true;
+    _composing = false;
     return t.inverse;
   }
 
@@ -58,6 +74,7 @@ final class UndoHistory {
     final t = _redo.removeLast();
     _undo.add(t);
     _groupBroken = true;
+    _composing = false;
     return t;
   }
 
@@ -65,9 +82,14 @@ final class UndoHistory {
     _undo.clear();
     _redo.clear();
     _groupBroken = true;
+    _composing = false;
   }
 
   bool _canMerge(Transaction last, Transaction next, DateTime now) {
+    if (next.kind == EditKind.composing) {
+      // Steps of one composition (the IME may move the caret in between).
+      return _composing && last.kind == EditKind.composing;
+    }
     if (_groupBroken) return false;
     if (next.kind == EditKind.other || next.kind != last.kind) return false;
     if (last.selectionAfter != next.selectionBefore) return false;
