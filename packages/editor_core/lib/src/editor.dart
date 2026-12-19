@@ -1,5 +1,6 @@
 import 'block.dart';
 import 'document.dart';
+import 'find.dart';
 import 'history.dart';
 import 'html/html_parser.dart';
 import 'html/html_serializer.dart';
@@ -1292,6 +1293,80 @@ class Editor {
         ? EditKind.deleteBackward
         : EditKind.other;
     tx.commit(selectionAfter ?? caret, kind);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Find and replace
+
+  /// Replaces [match] with [replacement], which keeps the formatting of
+  /// the match's first character, and selects it. One undo step.
+  void replaceMatch(TextMatch match, String replacement) =>
+      replaceAllMatches([match], replacement, selectReplaced: true);
+
+  /// Replaces every match in [matches] (from [findText] on the current
+  /// document) with [replacement] as one undo step; each replacement keeps
+  /// the formatting of its match's first character. The caret goes after
+  /// the last one, or with [selectReplaced] (one match), the replacement
+  /// is selected.
+  void replaceAllMatches(
+    List<TextMatch> matches,
+    String replacement, {
+    bool selectReplaced = false,
+  }) {
+    if (matches.isEmpty) return;
+    for (final m in matches) {
+      RangeError.checkValidRange(
+        m.start,
+        m.end,
+        _document.paragraph(m.blockId).length,
+      );
+    }
+    final tx = _TransactionBuilder(this);
+    final byBlock = <String, List<TextMatch>>{};
+    for (final m in matches) {
+      (byBlock[m.blockId] ??= []).add(m);
+    }
+    // Where the last match in document order ends up.
+    var last = matches.first;
+    for (final m in matches) {
+      if (_document.compare(
+            DocPosition(m.blockId, m.start),
+            DocPosition(last.blockId, last.start),
+          ) >
+          0) {
+        last = m;
+      }
+    }
+    var lastStart = last.start;
+    for (final MapEntry(key: blockId, value: inBlock) in byBlock.entries) {
+      // From the end, so earlier offsets stay right.
+      inBlock.sort((a, b) => b.start.compareTo(a.start));
+      var shift = 0;
+      for (final m in inBlock) {
+        final content = tx.document.paragraph(blockId).content;
+        final marks = content.marksOfChar(m.start);
+        tx.add(DeleteText(blockId, m.start, content.slice(m.start, m.end)));
+        if (replacement.isNotEmpty) {
+          tx.add(
+            InsertText(blockId, m.start, InlineText.plain(replacement, marks)),
+          );
+        }
+        if (blockId == last.blockId && m.start < last.start) {
+          shift += replacement.length - (m.end - m.start);
+        }
+      }
+      if (blockId == last.blockId) lastStart = last.start + shift;
+    }
+    final end = DocPosition(last.blockId, lastStart + replacement.length);
+    tx.commit(
+      selectReplaced
+          ? DocSelection(
+              base: DocPosition(last.blockId, lastStart),
+              extent: end,
+            )
+          : DocSelection.collapsed(end),
+      EditKind.other,
+    );
   }
 
   // ---------------------------------------------------------------------------

@@ -13,4 +13,6 @@ export 'src/editor_controller.dart';
 export 'src/editor_styles.dart';
 export 'src/editor_toolbar.dart';
 export 'src/editor_view.dart';
+export 'src/find_bar.dart';
+export 'src/find_controller.dart';
 export 'src/image_dialog.dart';

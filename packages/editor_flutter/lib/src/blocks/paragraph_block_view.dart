@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:editor_core/editor_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
@@ -26,6 +27,8 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
     this.caretOffset,
     this.showCaret = false,
     this.handleLinks = const [],
+    this.findMatches = const [],
+    this.findMatchColor = const Color(0x80FFD54F),
   });
 
   final InlineText content;
@@ -59,6 +62,11 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
   /// [EditorBlockBox.handleLinks]).
   final List<LayerLink> handleLinks;
 
+  /// Where a search matched in this block (drawn behind the text in
+  /// [findMatchColor]).
+  final List<TextRange> findMatches;
+  final Color findMatchColor;
+
   @override
   RenderParagraphBlock createRenderObject(BuildContext context) =>
       RenderParagraphBlock(
@@ -73,6 +81,8 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
         composing: composing,
         caretOffset: caretOffset,
         showCaret: showCaret,
+        findMatches: findMatches,
+        findMatchColor: findMatchColor,
       )..handleLinks = handleLinks;
 
   @override
@@ -92,6 +102,8 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
       ..composing = composing
       ..caretOffset = caretOffset
       ..showCaret = showCaret
+      ..findMatches = findMatches
+      ..findMatchColor = findMatchColor
       ..handleLinks = handleLinks;
   }
 }
@@ -110,6 +122,8 @@ class RenderParagraphBlock extends RenderBox
     this._composing,
     this._caretOffset,
     this._showCaret = false,
+    this._findMatches = const [],
+    this._findMatchColor = const Color(0x80FFD54F),
   }) : _textLength = span.toPlainText(includeSemanticsLabels: false).length,
        _painter = TextPainter(
          text: span,
@@ -173,6 +187,14 @@ class RenderParagraphBlock extends RenderBox
   TextRange? _selection;
   set selection(TextRange? value) =>
       _setPaint(_selection != value, () => _selection = value);
+
+  List<TextRange> _findMatches;
+  set findMatches(List<TextRange> value) =>
+      _setPaint(!listEquals(_findMatches, value), () => _findMatches = value);
+
+  Color _findMatchColor;
+  set findMatchColor(Color value) =>
+      _setPaint(_findMatchColor != value, () => _findMatchColor = value);
 
   bool _selectsLineBreak;
   set selectsLineBreak(bool value) =>
@@ -337,6 +359,24 @@ class RenderParagraphBlock extends RenderBox
   void paint(PaintingContext context, Offset offset) {
     paintHandleLinks(context, offset);
     final canvas = context.canvas;
+
+    if (_findMatches.isNotEmpty) {
+      final paint = Paint()..color = _findMatchColor;
+      for (final match in _findMatches) {
+        if (match.end > _textLength) continue;
+        for (final box in _painter.getBoxesForSelection(
+          TextSelection(baseOffset: match.start, extentOffset: match.end),
+        )) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              box.toRect().shift(offset),
+              const Radius.circular(2),
+            ),
+            paint,
+          );
+        }
+      }
+    }
 
     final selection = _selection;
     if (selection != null) {

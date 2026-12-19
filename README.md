@@ -120,6 +120,16 @@ to it.
     corner and table column borders have finger-sized grab areas; a
     sideways drag near a border resizes the columns, while a tap still
     places the caret and an up or down drag still scrolls.
+13. ✅ Find and replace: ⌘F / Ctrl+F (or the toolbar's search button)
+    opens a find bar over the editor; a selected word becomes the search.
+    Every match is highlighted (also in table cells) and "3 of 12" counts
+    them; Enter / Shift+Enter or ⌘G / ⇧⌘G go to the next or previous one
+    (selecting it, scrolling to it however far), with match case and whole
+    word toggles. ⌥⌘F / Ctrl+H shows the replace row: Replace (keeps the
+    match's formatting, then goes on) and Replace all (one undo step).
+    Escape closes it. In the core: `findText`, `Editor.replaceMatch` and
+    `Editor.replaceAllMatches`; in Flutter: `controller.find`
+    (`FindController`) and `FindBar`.
 
 ## Known gaps
 
@@ -155,3 +165,5 @@ to it.
 - On the web, pictures from servers without CORS headers are shown with a
   browser `<img>` element.
 - Links open with ⌘/Ctrl-click through `onLinkTap`.
+- Find matches plain text within one paragraph: no regular expressions,
+  no matches across a line break, and accents count (e ≠ é).

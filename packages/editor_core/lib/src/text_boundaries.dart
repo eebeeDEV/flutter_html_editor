@@ -46,5 +46,14 @@ int nextWordBoundary(String text, int offset) {
   return i;
 }
 
+/// Whether the character just before [offset] is part of a word (a
+/// letter, digit, mark or `_`).
+bool isWordCharBefore(String text, int offset) =>
+    offset > 0 && offset <= text.length && _isWordAt(text, offset - 1);
+
+/// Whether the character at [offset] is part of a word.
+bool isWordCharAfter(String text, int offset) =>
+    offset >= 0 && offset < text.length && _isWordAt(text, offset);
+
 bool _isHighSurrogate(int c) => c >= 0xD800 && c <= 0xDBFF;
 bool _isLowSurrogate(int c) => c >= 0xDC00 && c <= 0xDFFF;

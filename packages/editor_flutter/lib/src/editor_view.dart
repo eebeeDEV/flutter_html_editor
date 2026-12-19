@@ -18,6 +18,7 @@ import 'blocks/table_block_view.dart';
 import 'clipboard/rich_clipboard.dart';
 import 'editor_controller.dart';
 import 'editor_styles.dart';
+import 'find_bar.dart';
 
 /// The editor widget: renders the controller's document and turns pointer,
 /// keyboard and IME input into `editor_core` commands.
@@ -42,6 +43,8 @@ class EditorView extends StatefulWidget {
     this.backgroundColor,
     this.onImageRequested,
     this.imageProvider = defaultEditorImageProvider,
+    this.showFindBar = true,
+    this.findMatchColor = const Color(0x80FFD54F),
   });
 
   final EditorController controller;
@@ -82,6 +85,14 @@ class EditorView extends StatefulWidget {
   /// Turns an image's `src` into pixels. Replace it to load images from
   /// assets, add authentication headers, cache them, ...
   final EditorImageProvider imageProvider;
+
+  /// Shows a [FindBar] over the editor's top edge while
+  /// `controller.find` is open (⌘F / Ctrl+F). Turn it off to place your
+  /// own; the shortcuts and the highlighted matches stay.
+  final bool showFindBar;
+
+  /// Drawn behind every match of the search while the find bar is open.
+  final Color findMatchColor;
 
   @override
   State<EditorView> createState() => _EditorViewState();
@@ -131,6 +142,7 @@ class _EditorViewState extends State<EditorView>
     _listenToBrowserClipboard();
     _scrollController.addListener(_hideMenu);
     widget.controller.addListener(_onEditorChanged);
+    widget.controller.find.addListener(_onFindChanged);
     _focusNode.addListener(_onFocusChanged);
     HardwareKeyboard.instance.addHandler(_onModifiersChanged);
   }
@@ -141,6 +153,8 @@ class _EditorViewState extends State<EditorView>
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onEditorChanged);
       widget.controller.addListener(_onEditorChanged);
+      oldWidget.controller.find.removeListener(_onFindChanged);
+      widget.controller.find.addListener(_onFindChanged);
       _composing = TextRange.empty;
       _syncImeValue(force: true);
     }
@@ -159,6 +173,7 @@ class _EditorViewState extends State<EditorView>
     _handlesTick.dispose();
     _autoScrollTimer?.cancel();
     widget.controller.removeListener(_onEditorChanged);
+    widget.controller.find.removeListener(_onFindChanged);
     _focusNode.removeListener(_onFocusChanged);
     HardwareKeyboard.instance.removeHandler(_onModifiersChanged);
     _ownFocusNode?.dispose();
@@ -166,6 +181,62 @@ class _EditorViewState extends State<EditorView>
     _blinkTimer?.cancel();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  int _revealRequest = 0;
+
+  void _onFindChanged() {
+    setState(() {});
+    final find = widget.controller.find;
+    if (find.revealRequest != _revealRequest) {
+      _revealRequest = find.revealRequest;
+      SchedulerBinding.instance.addPostFrameCallback((_) => _revealSelection());
+    }
+  }
+
+  /// Scrolls the selection into view, also when its block is far off and
+  /// not laid out yet: then the list scrolls towards it, a frame at a time.
+  void _revealSelection([int attempt = 0]) {
+    if (!mounted || !_scrollController.hasClients) return;
+    final document = _editor.document;
+    final (start, end) = document.ordered(_editor.selection);
+    final box = _renderFor(end.blockId);
+    if (box != null) {
+      final caret = box.caretRect(end.offset);
+      final from = start.blockId == end.blockId
+          ? box.caretRect(start.offset)
+          : caret;
+      final rect = from.expandToInclude(caret).inflate(8);
+      // With room above for the find bar over the top edge.
+      box.showOnScreen(
+        rect: Rect.fromLTRB(rect.left, rect.top - 96, rect.right, rect.bottom),
+      );
+      return;
+    }
+    if (attempt >= 60) return;
+    final position = _scrollController.position;
+    final index = document.indexOf(end.blockId);
+    final double target;
+    if (attempt == 0) {
+      // A guess from the block's place in the document.
+      target =
+          position.maxScrollExtent * index / math.max(1, document.length - 1);
+    } else {
+      // Then a screen at a time, towards it.
+      final built = [
+        for (final (i, block) in document.blocks.indexed)
+          if (_blockKeys[block.id]?.currentContext != null) i,
+      ];
+      final below = built.isEmpty || index > built.last;
+      target =
+          position.pixels + (below ? 1 : -1) * position.viewportDimension * 0.8;
+    }
+    position.jumpTo(
+      target.clamp(position.minScrollExtent, position.maxScrollExtent),
+    );
+    SchedulerBinding.instance.addPostFrameCallback(
+      (_) => _revealSelection(attempt + 1),
+    );
   }
 
   void _onEditorChanged() {
@@ -629,6 +700,19 @@ class _EditorViewState extends State<EditorView>
       } else {
         paste();
       }
+    } else if (primary && !shift && key == LogicalKeyboardKey.keyF ||
+        key == LogicalKeyboardKey.keyH && keyboard.isControlPressed && !apple) {
+      // ⌥⌘F (Apple) or Ctrl+H: find and replace.
+      widget.controller.find.open(
+        replace: alt || key == LogicalKeyboardKey.keyH,
+      );
+    } else if (primary && key == LogicalKeyboardKey.keyG) {
+      final find = widget.controller.find;
+      if (!find.isOpen) find.open();
+      shift ? find.previous() : find.next();
+    } else if (key == LogicalKeyboardKey.escape &&
+        widget.controller.find.isOpen) {
+      widget.controller.find.close();
     } else if (primary && key == LogicalKeyboardKey.keyZ) {
       shift ? _editor.redo() : _editor.undo();
     } else if (primary && !apple && key == LogicalKeyboardKey.keyY) {
@@ -2015,10 +2099,33 @@ class _EditorViewState extends State<EditorView>
         _handlesTick.value++;
       });
     }
+    final find = widget.controller.find;
+    final withFind = widget.showFindBar && find.isOpen
+        ? Stack(
+            children: [
+              editor,
+              Positioned(
+                top: 8,
+                right: 8,
+                left: 8,
+                child: Align(
+                  alignment: Alignment.topRight,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: FindBar(
+                      controller: find,
+                      onClose: _focusNode.requestFocus,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          )
+        : editor;
     final withHandles = OverlayPortal(
       controller: _handlesPortal,
       overlayChildBuilder: _buildHandles,
-      child: editor,
+      child: withFind,
     );
     final background = widget.backgroundColor;
     return background == null
@@ -2157,6 +2264,8 @@ class _EditorViewState extends State<EditorView>
                   : null,
               showCaret: look.showCaret,
               handleLinks: _handleLinksFor(block.id),
+              findMatches: widget.controller.find.matchesIn(block.id),
+              findMatchColor: widget.findMatchColor,
             ),
           ),
         );
