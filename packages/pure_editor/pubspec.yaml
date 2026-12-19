@@ -9,7 +9,11 @@ topics:
   - html
   - markdown
   - wysiwyg
-publish_to: none
+screenshots:
+  - description: The toolbar and a document with headings, formatting, lists, checklists, a quote, code, a table, right-to-left text and a picture.
+    path: screenshots/editor.png
+  - description: The same document in a dark theme.
+    path: screenshots/editor_dark.png
 
 environment:
   sdk: ^3.12.0
@@ -20,8 +24,8 @@ resolution: workspace
 dependencies:
   flutter:
     sdk: flutter
-  pure_editor_core:
-    path: ../pure_editor_core
+  # In this repository the workspace uses the local copy.
+  pure_editor_core: ^0.1.0
 
 dev_dependencies:
   flutter_test:

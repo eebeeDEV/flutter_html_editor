@@ -5,6 +5,8 @@ third-party editor packages, no web view. Apps use `PureEditor`,
 `PureEditorController` and `PureEditorToolbar` from the `pure_editor`
 package, which builds on the pure-Dart `pure_editor_core`.
 
+![The toolbar above a document with every kind of text](packages/pure_editor/screenshots/editor.png)
+
 ```
 packages/
   pure_editor_core/   pure Dart, zero runtime deps: document model,
@@ -31,6 +33,7 @@ cd packages/pure_editor_core && dart run tool/benchmark.dart  # long-document ti
 flutter analyze                                 # whole workspace
 cd example && flutter run -d macos              # or windows, linux, chrome, ...
 cd example && dart run tool/check_readme_snippets.dart  # README examples compile
+cd example && flutter test tool/screenshot_test.dart    # redraws the screenshot
 ```
 
 ## Design in one paragraph

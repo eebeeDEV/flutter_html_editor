@@ -4,10 +4,13 @@ import 'package:flutter/painting.dart';
 
 /// How blocks and marks look on screen. Pass a custom instance to
 /// `PureEditor` to change heading sizes, link colour, code font, etc.
+///
+/// The colours left null follow the text colour (from the app's theme, or
+/// `PureEditor.style`), so the defaults suit light and dark themes alike.
 @immutable
 class PureEditorStyles {
   const PureEditorStyles({
-    this.linkColor = const Color(0xFF1A73E8),
+    this.linkColor,
     this.codeBackground = const Color(0x1A808080),
     this.codeFontFamily = 'Menlo',
     this.codeFontFallback = const [
@@ -18,8 +21,8 @@ class PureEditorStyles {
     ],
     this.headingScales = const [2.0, 1.6, 1.3],
     this.quoteBorderColor = const Color(0x66808080),
-    this.quoteTextColor = const Color(0xFF5F6368),
-    this.captionTextColor = const Color(0xFF5F6368),
+    this.quoteTextColor,
+    this.captionTextColor,
     this.captionScale = 0.875,
     this.codeBlockBackground = const Color(0x14808080),
     this.listIndent = 24,
@@ -30,10 +33,9 @@ class PureEditorStyles {
       horizontal: 8,
       vertical: 6,
     ),
-    this.checkboxColor = const Color(0xFF80868B),
-    this.checkedColor = const Color(0xFF1A73E8),
+    this.checkboxColor,
+    this.checkedColor,
     this.checkedItemStyle = const TextStyle(
-      color: Color(0xFF80868B),
       decoration: TextDecoration.lineThrough,
     ),
     this.dividerColor = const Color(0x55808080),
@@ -46,10 +48,13 @@ class PureEditorStyles {
   /// Font size multipliers for heading 1, 2, 3.
   final List<double> headingScales;
   final Color quoteBorderColor;
-  final Color quoteTextColor;
 
-  /// Image captions: their colour, and their size relative to body text.
-  final Color captionTextColor;
+  /// Null: the text colour, a little faded.
+  final Color? quoteTextColor;
+
+  /// Image captions: their colour (null: the text colour, faded), and
+  /// their size relative to body text.
+  final Color? captionTextColor;
   final double captionScale;
   final Color codeBlockBackground;
 
@@ -68,12 +73,14 @@ class PureEditorStyles {
   /// Space between a cell's border and its text.
   final EdgeInsets tableCellPadding;
 
-  /// A checklist item's box: its border unticked, its fill ticked.
-  final Color checkboxColor;
-  final Color checkedColor;
+  /// A checklist item's box: its border unticked (null: the text colour,
+  /// faded), its fill ticked (null: the link colour).
+  final Color? checkboxColor;
+  final Color? checkedColor;
 
-  /// Added to a ticked checklist item's text (by default greyed and
-  /// struck through); null to draw it like an unticked one.
+  /// Added to a ticked checklist item's text (by default struck through);
+  /// without a colour of its own, the text is also faded. Null draws it
+  /// like an unticked one.
   final TextStyle? checkedItemStyle;
 
   /// A horizontal line's colour and thickness.
@@ -87,13 +94,46 @@ class PureEditorStyles {
   final double superscriptRise;
   final double subscriptDrop;
 
-  final Color linkColor;
+  /// Null: blue, lighter on a dark background.
+  final Color? linkColor;
   final Color codeBackground;
   final String codeFontFamily;
   final List<String> codeFontFallback;
 
-  /// The style a run with [marks] adds on top of the paragraph's style.
-  TextStyle styleFor(Set<Mark> marks) {
+  /// Whether text in [base] is light: the background is dark.
+  static bool _onDark(TextStyle? base) =>
+      (base?.color?.computeLuminance() ?? 0) > 0.5;
+
+  /// [base]'s text colour with its opacity times [factor].
+  static Color _faded(TextStyle base, double factor) {
+    final color = base.color ?? const Color(0xFF000000);
+    return color.withValues(alpha: color.a * factor);
+  }
+
+  /// The link colour for text in [base].
+  Color linkColorOn(TextStyle? base) =>
+      linkColor ??
+      (_onDark(base) ? const Color(0xFF8AB4F8) : const Color(0xFF1A73E8));
+
+  /// A checklist box's border for text in [base].
+  Color checkboxColorOn(TextStyle base) => checkboxColor ?? _faded(base, 0.55);
+
+  /// A ticked checklist box's fill for text in [base].
+  Color checkedColorOn(TextStyle base) => checkedColor ?? linkColorOn(base);
+
+  /// [base] for a ticked checklist item.
+  TextStyle checkedStyleOn(TextStyle base) {
+    final checked = checkedItemStyle;
+    if (checked == null) return base;
+    final merged = base.merge(checked);
+    return checked.color == null
+        ? merged.copyWith(color: _faded(base, 0.55))
+        : merged;
+  }
+
+  /// The style a run with [marks] adds on top of the paragraph's style
+  /// [base] (which decides the colours left null).
+  TextStyle styleFor(Set<Mark> marks, [TextStyle? base]) {
     FontWeight? weight;
     FontStyle? fontStyle;
     final decorations = <TextDecoration>[];
@@ -118,7 +158,7 @@ class PureEditorStyles {
           fallback = codeFontFallback;
           background = codeBackground;
         case MarkType.link:
-          color = linkColor;
+          color = linkColorOn(base);
           decorations.add(TextDecoration.underline);
         case MarkType.fontFamily:
           // Inline code keeps its monospace font.
@@ -131,11 +171,23 @@ class PureEditorStyles {
           break; // Sized and placed by buildSpan and scriptRuns.
       }
     }
+    var textColored = false;
+    Color? highlight;
     for (final mark in marks) {
       if (mark.type == MarkType.textColor) {
         color = Color(0xFF000000 | mark.rgb!);
+        textColored = true;
       } else if (mark.type == MarkType.highlight) {
-        background = Color(0xFF000000 | mark.rgb!);
+        background = highlight = Color(0xFF000000 | mark.rgb!);
+      }
+    }
+    // Light text on a light highlight (a dark theme), or the reverse:
+    // black or white instead, whichever reads.
+    final text = color ?? base?.color;
+    if (highlight != null && !textColored && text != null) {
+      final light = highlight.computeLuminance();
+      if ((light - text.computeLuminance()).abs() < 0.4) {
+        color = light > 0.4 ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
       }
     }
     return TextStyle(
@@ -172,9 +224,11 @@ class PureEditorStyles {
         fontWeight: FontWeight.w600,
         height: 1.3,
       ),
-      BlockType.quote => base.copyWith(color: quoteTextColor),
+      BlockType.quote => base.copyWith(
+        color: quoteTextColor ?? _faded(base, 0.7),
+      ),
       BlockType.caption => base.copyWith(
-        color: captionTextColor,
+        color: captionTextColor ?? _faded(base, 0.65),
         fontSize: size * captionScale,
       ),
       BlockType.codeBlock => base.copyWith(
@@ -216,7 +270,7 @@ class PureEditorStyles {
                   color: const Color(0x00000000),
                   decorationColor: const Color(0x00000000),
                 )
-              : styleFor(run.marks),
+              : styleFor(run.marks, base),
         ),
     ],
   );
@@ -227,7 +281,7 @@ class PureEditorStyles {
 
   /// A script run's style: its marks' style, smaller.
   TextStyle _scriptStyle(Set<Mark> marks, TextStyle base) {
-    final style = styleFor(marks);
+    final style = styleFor(marks, base);
     final size = style.fontSize ?? base.fontSize ?? 14;
     return style.copyWith(fontSize: size * scriptScale);
   }
@@ -242,7 +296,7 @@ class PureEditorStyles {
       final start = offset;
       offset += run.text.length;
       if (!_isScript(run.marks)) continue;
-      final size = styleFor(run.marks).fontSize ?? base.fontSize ?? 14;
+      final size = styleFor(run.marks, base).fontSize ?? base.fontSize ?? 14;
       final up = run.marks.any((m) => m.type == MarkType.superscript);
       runs.add(
         ScriptRun(

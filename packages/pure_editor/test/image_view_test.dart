@@ -253,8 +253,8 @@ void main() {
             w.key.toString().endsWith(' ${caption.id}]'),
       ),
     );
-    const styles = PureEditorStyles();
-    expect(view.style.color, styles.captionTextColor);
+    // Faded: the text colour, less opaque.
+    expect(view.style.color!.a, lessThan(1));
     expect(view.style.fontSize, lessThan(16));
 
     // Pressed again with the caption there: back to its end, no new one.
