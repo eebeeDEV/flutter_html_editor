@@ -215,6 +215,9 @@ void main() {
     controller.editor.selectImage('i');
     await tester.pump();
     await tester.tap(find.byTooltip('Wrap text, picture right'));
+    // A picture that starts or stops wrapping gets a new view, whose bar
+    // shows a frame later.
+    await tester.pump();
     await tester.pump();
     expect(controller.document.image('i').align, ImageAlign.floatRight);
     expect(caret(tester, 'p', 0).top, lessThan(picture(tester).bottom));
@@ -228,6 +231,7 @@ void main() {
     expect(find.byTooltip('Wrap text, picture left'), findsNothing);
     await tester.tap(find.byTooltip('Stop wrapping text'));
     await tester.pump();
+    await tester.pump();
     expect(controller.document.image('i').align, ImageAlign.left);
     expect(
       caret(tester, 'p', 0).top,
@@ -236,6 +240,7 @@ void main() {
     expect(find.byTooltip('Stop wrapping text'), findsNothing);
 
     await tester.tap(find.byTooltip('Wrap text, picture left'));
+    await tester.pump();
     await tester.pump();
     expect(controller.document.image('i').align, ImageAlign.floatLeft);
     await tester.tap(find.byTooltip('Center'));

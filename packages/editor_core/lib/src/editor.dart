@@ -265,7 +265,115 @@ class Editor {
   void insertContent(List<Block> blocks) {
     if (blocks.isEmpty) return;
     final tx = _TransactionBuilder(this);
-    var caret = tx.textCaret(tx.deleteSelection());
+    final (_, _, caret) = _insertAt(tx, tx.deleteSelection(), blocks);
+    tx.commit(DocSelection.collapsed(caret), EditKind.other);
+  }
+
+  /// Inserts [blocks] at [target], leaving the selection's content alone:
+  /// files dropped from outside the editor. What was dropped is selected
+  /// after; one undo step.
+  void insertContentAt(DocPosition target, List<Block> blocks) {
+    if (blocks.isEmpty || !_document.contains(target.blockId)) return;
+    final tx = _TransactionBuilder(this);
+    final (from, to, _) = _insertAt(tx, target, blocks);
+    tx.commit(DocSelection(base: from, extent: to), EditKind.other);
+  }
+
+  /// Moves the selected content to [target], or copies it there with
+  /// [copy]: drag and drop. The dropped content is selected after; one
+  /// undo step. A moved image or table leaves no empty line behind. Does
+  /// nothing for a collapsed selection, for selected table cells, or when
+  /// moving to a [target] inside the selection (or at its edge).
+  void moveSelectionTo(DocPosition target, {bool copy = false}) {
+    if (_selection.isCollapsed || _document.cellRange(_selection) != null) {
+      return;
+    }
+    final content = selectedContent;
+    if (content.isEmpty || !_document.contains(target.blockId)) return;
+    final (start, end) = _document.ordered(_selection);
+    final before = _document.compare(target, start) <= 0;
+    final after = _document.compare(target, end) >= 0;
+    if (!copy && (!before && !after || _sameSpot(target, start, end))) {
+      return;
+    }
+    final tx = _TransactionBuilder(this);
+    DocPosition from;
+    DocPosition to;
+    if (copy) {
+      (from, to, _) = _insertAt(tx, target, content);
+    } else if (before) {
+      // Removing it first leaves the target where it is.
+      _removeMoved(tx, start, end);
+      (from, to, _) = _insertAt(tx, target, content);
+    } else {
+      // Inserting first leaves the selection where it is; removing it then
+      // shifts what was dropped into its last paragraph.
+      (from, to, _) = _insertAt(tx, target, content);
+      final caret = _removeMoved(tx, start, end);
+      DocPosition shifted(DocPosition p) =>
+          p.blockId == end.blockId && p.offset >= end.offset
+          ? DocPosition(caret.blockId, caret.offset + p.offset - end.offset)
+          : p;
+      from = shifted(from);
+      to = shifted(to);
+    }
+    tx.commit(DocSelection(base: from, extent: to), EditKind.other);
+  }
+
+  /// Whether [target] is where the selection [start]–[end] already is: at
+  /// its edge, or right beside an image or table that is the selection.
+  bool _sameSpot(DocPosition target, DocPosition start, DocPosition end) {
+    if (target == start || target == end) return true;
+    if (start.blockId != end.blockId ||
+        _document.blockById(start.blockId) is ParagraphBlock) {
+      return false;
+    }
+    // Just before or after the selected image, in the block next to it.
+    final siblings = _document.siblingsOf(start.blockId);
+    final index = _document.indexInParent(start.blockId);
+    final previous = index > 0 ? siblings[index - 1] : null;
+    final next = index + 1 < siblings.length ? siblings[index + 1] : null;
+    return target.blockId == previous?.id &&
+            target.offset == previous!.length ||
+        target.blockId == next?.id && target.offset == 0;
+  }
+
+  /// Removes the dragged selection [start]–[end]; returns where its end
+  /// went. A whole image or table goes without leaving an empty line
+  /// (unless it was all its cell had).
+  DocPosition _removeMoved(
+    _TransactionBuilder tx,
+    DocPosition start,
+    DocPosition end,
+  ) {
+    final block = tx.document.blockById(start.blockId);
+    if (start.blockId == end.blockId && block is! ParagraphBlock) {
+      if (tx.document.siblingsOf(block.id).length == 1) {
+        return tx.replaceWithLine(block);
+      }
+      tx.add(
+        RemoveBlock(
+          tx.document.indexInParent(block.id),
+          block,
+          cellId: tx.document.parentOf(block.id),
+        ),
+      );
+      return start;
+    }
+    return tx.deleteSelection();
+  }
+
+  /// Inserts [blocks] at [at] (see [insertContent]); returns where they
+  /// start and end, and where the caret goes after them (the start of the
+  /// paragraph after an image or table).
+  (DocPosition, DocPosition, DocPosition) _insertAt(
+    _TransactionBuilder tx,
+    DocPosition at,
+    List<Block> blocks,
+  ) {
+    var caret = tx.textCaret(at);
+    DocPosition? start;
+    DocPosition? end;
     if (tx.document.isInCell(caret.blockId)) {
       blocks = [
         for (final block in blocks)
@@ -281,6 +389,7 @@ class Editor {
           if (!joinCaretParagraph) {
             caret = tx.split(caret, source.format);
           } else {
+            start ??= caret;
             final target = tx.document.paragraph(caret.blockId);
             if (target.content.isEmpty && target.format != source.format) {
               tx.add(SetBlockFormat(target.id, target.format, source.format));
@@ -290,22 +399,26 @@ class Editor {
             tx.add(InsertText(caret.blockId, caret.offset, source.content));
             caret = caret.copyWith(offset: caret.offset + source.length);
           }
+          end = caret;
           joinCaretParagraph = false;
         case ImageBlock() || TableBlock():
           final paragraph = tx.document.paragraph(caret.blockId);
           if (caret.offset > 0) caret = tx.split(caret, paragraph.format);
           // The image or table goes just before the caret's paragraph.
+          final block = _withNewIds(source);
+          start ??= DocPosition(block.id, 0);
+          end = DocPosition(block.id, 1);
           tx.add(
             InsertBlock(
               tx.document.indexInParent(caret.blockId),
-              _withNewIds(source),
+              block,
               cellId: tx.document.parentOf(caret.blockId),
             ),
           );
           joinCaretParagraph = true;
       }
     }
-    tx.commit(DocSelection.collapsed(caret), EditKind.other);
+    return (start ?? caret, end ?? caret, caret);
   }
 
   /// One paragraph per row of [table], its cells' text separated by spaces

@@ -194,6 +194,16 @@ to it.
     full width below it; tables and other pictures go below it. Written
     as CSS `float` (on the `<figure>` when there is a caption); `float`
     and the old `align="left|right"` are read back.
+23. ✅ Drag and drop: selected text or a picture can be dragged elsewhere
+    in the document (with Alt/Option held, copied); a caret shows where
+    it will go, and it is one undo step (`Editor.moveSelectionTo`).
+    Pictures (PNG, JPEG, GIF, WebP, recognised by their bytes) can be
+    dropped onto the editor from outside the app, in a browser, on macOS
+    and on Windows; they are embedded as `data:` URIs, or the app gives
+    their address with `EditorView.onImageDropped` (to upload them, say).
+    `dropImages: false` turns it off; `maxDroppedImageBytes` limits size
+    (10 MB). The image bar is now placed with
+    `OverlayPortal.overlayChildLayoutBuilder` (its tooltips work again).
 
 ## Known gaps
 
@@ -235,6 +245,13 @@ to it.
   cell that floats is shown at its side, without the flow); the text
   after those blocks starts below the picture, where a browser would
   keep it flowing.
+- Drag and drop inside the editor works with a mouse; on touch screens
+  a press on the selection selects instead. Dropping files from outside:
+  on Windows the drop caret isn't shown while dragging (Windows only
+  reports the drop), the Windows code is untested, and an app running as
+  administrator gets no drops from Explorer. Linux, iOS and Android take
+  no drops. In a browser, the drop position assumes the app fills the
+  page.
 - Embedded images are stored in the HTML as base64, so large pictures make
   large documents; apps can upload files and insert URLs instead.
 - On the web, pictures from servers without CORS headers are shown with a
