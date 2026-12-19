@@ -54,29 +54,33 @@ class EditorToolbar extends StatefulWidget {
     10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, //
   ];
 
-  /// Colours offered for text: greys, then strong and lighter tones.
+  /// Colours offered for text: greys, then strong and lighter tones, and
+  /// white (for dark highlights and cells).
   static const defaultTextColors = <Color>[
     Color(0xFF5F6368), Color(0xFFC62828), Color(0xFFE65100), //
     Color(0xFFF9A825), Color(0xFF2E7D32), Color(0xFF00838F),
     Color(0xFF1565C0), Color(0xFF6A1B9A), Color(0xFF9AA0A6),
     Color(0xFFE57373), Color(0xFFFFB74D), Color(0xFFFFD54F),
     Color(0xFF81C784), Color(0xFF4DD0E1), Color(0xFF64B5F6),
-    Color(0xFFBA68C8),
+    Color(0xFFBA68C8), Color(0xFFFFFFFF),
   ];
 
-  /// Colours offered for highlighting: light, so text stays readable.
+  /// Colours offered for highlighting: light, so text stays readable, and
+  /// black (with white text).
   static const defaultHighlightColors = <Color>[
     Color(0xFFFFF59D), Color(0xFFFFCC80), Color(0xFFF48FB1), //
     Color(0xFFCE93D8), Color(0xFF90CAF9), Color(0xFF80DEEA),
-    Color(0xFFC5E1A5), Color(0xFFE0E0E0),
+    Color(0xFFC5E1A5), Color(0xFFE0E0E0), Color(0xFF000000),
   ];
 
-  /// Colours offered for table cells: light, so text stays readable.
+  /// Colours offered for table cells: light, so text stays readable, and
+  /// black (with white text).
   static const defaultCellColors = <Color>[
     Color(0xFFF1F3F4), Color(0xFFE0E0E0), Color(0xFFFFCDD2), //
     Color(0xFFFFE0B2), Color(0xFFFFF9C4), Color(0xFFC8E6C9),
     Color(0xFFB2EBF2), Color(0xFFBBDEFB), Color(0xFFD1C4E9),
     Color(0xFFF8BBD0), Color(0xFFD7CCC8), Color(0xFFCFD8DC),
+    Color(0xFF000000),
   ];
 
   /// Colours offered for a table's lines: greys first (the light grey of

@@ -175,7 +175,7 @@ void main() {
       );
       await tester.tapAt(tester.getCenter(b2));
       await tester.pump(const Duration(milliseconds: 500));
-      expect(controller.editor.selection?.extent.blockId, 'b2');
+      expect(controller.editor.selection.extent.blockId, 'b2');
     }
   });
 }
