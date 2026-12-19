@@ -14,9 +14,17 @@ import 'find_controller.dart';
 /// Keys in the fields: Enter goes to the next match (in the replace field,
 /// replaces it), Shift+Enter to the previous one, Escape closes the bar.
 class FindBar extends StatefulWidget {
-  const FindBar({super.key, required this.controller, this.onClose});
+  const FindBar({
+    super.key,
+    required this.controller,
+    this.onClose,
+    this.canReplace = true,
+  });
 
   final FindController controller;
+
+  /// Whether the bar offers replacing (not in a read-only editor).
+  final bool canReplace;
 
   /// Called after the bar closes itself (Escape or its close button), for
   /// example to give the keyboard focus back to the editor.
@@ -74,7 +82,8 @@ class _FindBarState extends State<FindBar> {
       // Opened (again): type a new search right away.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        final focus = _find.showReplace && _query.text.isNotEmpty
+        final focus =
+            widget.canReplace && _find.showReplace && _query.text.isNotEmpty
             ? _replaceFocus
             : _queryFocus;
         focus.requestFocus();
@@ -233,14 +242,18 @@ class _FindBarState extends State<FindBar> {
       onPressed: onPressed,
     );
 
+    final replacing = widget.canReplace && _find.showReplace;
     final findRow = Row(
       children: [
-        button(
-          _find.showReplace ? Icons.expand_more : Icons.chevron_right,
-          _find.showReplace ? 'Hide replace' : 'Replace',
-          () => _find.showReplace = !_find.showReplace,
-          const ValueKey('find-toggle-replace'),
-        ),
+        if (!widget.canReplace)
+          const SizedBox(width: 8)
+        else
+          button(
+            _find.showReplace ? Icons.expand_more : Icons.chevron_right,
+            _find.showReplace ? 'Hide replace' : 'Replace',
+            () => _find.showReplace = !_find.showReplace,
+            const ValueKey('find-toggle-replace'),
+          ),
         field(
           _query,
           _queryFocus,
@@ -319,7 +332,7 @@ class _FindBarState extends State<FindBar> {
           mainAxisSize: MainAxisSize.min,
           children: [
             findRow,
-            if (_find.showReplace)
+            if (replacing)
               Padding(
                 padding: const EdgeInsets.only(left: 40, top: 6),
                 child: Row(

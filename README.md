@@ -130,6 +130,33 @@ to it.
     Escape closes it. In the core: `findText`, `Editor.replaceMatch` and
     `Editor.replaceAllMatches`; in Flutter: `controller.find`
     (`FindController`) and `FindBar`.
+14. ✅ Read-only and placeholder: `controller.readOnly` (or
+    `EditorController(readOnly: true)`) keeps the document from being
+    changed by the user: no typing, paste, cut, undo, formatting, replace,
+    or resizing of pictures and table columns, no caret and no phone
+    keyboard. Selecting, copying, arrow keys and Find still work, a plain
+    click or tap opens a link, and the toolbar greys out everything but
+    Find. The app can still change the document through `editor`.
+    `EditorView(placeholder: 'Write…')` shows a grey hint while the
+    document is empty (`placeholderStyle` to restyle it).
+15. ✅ Table borders: each table has lines of a width (none, thin,
+    medium, thick), a colour and rounded outer corners (none, 4, 8, 12 or
+    16px), set from the table menu's Borders item
+    (`Editor.setTableBorder`, one undo step). New tables get thin light
+    grey lines; a table without lines shows faint dashed guides while
+    editing (not when read-only, not in the HTML). HTML: `border` on every
+    cell with `border-collapse: collapse`; in, also a cell's or table's
+    `border` shorthand and longhands (Word's `solid windowtext 1pt`
+    included) and the old `border` / `bordercolor` attributes. Rounded
+    tables are written with `border-collapse: separate`, each cell drawing
+    its own lines and the corner cells rounded; Outlook on Windows and Word
+    show them with square corners.
+16. ✅ Whole rows and columns: a click just left of a table's row (or
+    in the first few pixels of it) selects the row, just above a column
+    the column; drag along the edge or Shift-click for more, a finger tap
+    works too. The pointer becomes an arrow there (the system's resize
+    arrows: Flutter can't show custom pointers). Also
+    `Editor.selectTableRows` and `selectTableColumns`.
 
 ## Known gaps
 
@@ -154,8 +181,9 @@ to it.
 - Up/down and hit-testing only see paragraphs currently laid out by the list.
 - Code blocks are always left-aligned. Colours are plain RGB: no
   transparency, and the default text colour follows the editor's style.
-- Tables: no cell borders, padding or vertical alignment settings; no tables inside tables;
-  tables are written as plain HTML without borders. Column widths are
+- Tables: one border width, colour and corner radius for the whole table
+  (not per cell, side or corner; solid lines only); no padding or vertical alignment
+  settings; no tables inside tables. Column widths are
   pixels: percentage widths in loaded HTML only count when the table has
   a pixel width. Lists inside quotes are
   flattened. Images inside lists, quotes or text lines become their own

@@ -145,6 +145,7 @@ void main() {
       final t = TableBlock(
         id: 't',
         headerRow: true,
+        borderWidth: 0,
         rows: [
           [cell('h', background: 0xE0E0E0), cell('h2')],
           [cell('b', background: 0xFFF59D, columnSpan: 2), cell('x')],

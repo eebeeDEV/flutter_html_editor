@@ -45,6 +45,8 @@ class EditorView extends StatefulWidget {
     this.imageProvider = defaultEditorImageProvider,
     this.showFindBar = true,
     this.findMatchColor = const Color(0x80FFD54F),
+    this.placeholder,
+    this.placeholderStyle,
   });
 
   final EditorController controller;
@@ -94,6 +96,14 @@ class EditorView extends StatefulWidget {
   /// Drawn behind every match of the search while the find bar is open.
   final Color findMatchColor;
 
+  /// A hint shown while the document is empty (one empty paragraph), such
+  /// as "Write your message…". It goes as soon as something is typed.
+  final String? placeholder;
+
+  /// Merged over the empty paragraph's style for the [placeholder]; by
+  /// default its colour at 40% opacity.
+  final TextStyle? placeholderStyle;
+
   @override
   State<EditorView> createState() => _EditorViewState();
 }
@@ -131,6 +141,9 @@ class _EditorViewState extends State<EditorView>
 
   Editor get _editor => widget.controller.editor;
 
+  bool get _readOnly => widget.controller.readOnly;
+  bool _wasReadOnly = false;
+
   // ---------------------------------------------------------------------------
   // Lifecycle
 
@@ -140,6 +153,7 @@ class _EditorViewState extends State<EditorView>
     WidgetsBinding.instance.addObserver(this);
     _disableBrowserMenu();
     _listenToBrowserClipboard();
+    _wasReadOnly = _readOnly;
     _scrollController.addListener(_hideMenu);
     widget.controller.addListener(_onEditorChanged);
     widget.controller.find.addListener(_onFindChanged);
@@ -240,6 +254,16 @@ class _EditorViewState extends State<EditorView>
   }
 
   void _onEditorChanged() {
+    if (_readOnly != _wasReadOnly) {
+      _wasReadOnly = _readOnly;
+      if (_readOnly) {
+        _closeInput();
+        _hideMenu();
+        _showCaretHandle = false;
+      } else if (_focusNode.hasFocus) {
+        _openInput();
+      }
+    }
     final document = _editor.document;
     _blockKeys.removeWhere((id, _) => !document.contains(id));
     _cellKeys.removeWhere((id, _) => !document.isIdTaken(id));
@@ -297,6 +321,8 @@ class _EditorViewState extends State<EditorView>
   }
 
   void _openInput() {
+    // Read-only: no keyboard and no input method.
+    if (_readOnly) return;
     final existing = _connection;
     if (existing != null && existing.attached) {
       existing.show();
@@ -399,6 +425,7 @@ class _EditorViewState extends State<EditorView>
 
   @override
   void updateEditingValueWithDeltas(List<TextEditingDelta> deltas) {
+    if (_readOnly) return;
     _inImeUpdate = true;
     try {
       for (final prefixed in deltas) {
@@ -678,6 +705,8 @@ class _EditorViewState extends State<EditorView>
       return KeyEventResult.handled;
     }
 
+    if (_readOnly) return _onReadOnlyKey(key, primary: primary, shift: shift);
+
     final formatting = primary
         ? _formattingShortcut(key, shift) ??
               _blockShortcut(event.physicalKey, shift, keyboard.isAltPressed)
@@ -737,7 +766,15 @@ class _EditorViewState extends State<EditorView>
     } else if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
       _editor.insertNewline();
-    } else if (key == LogicalKeyboardKey.arrowLeft) {
+    } else if (!_arrowKey(key, shift)) {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  /// Plain arrows (with Shift, selecting). Returns false for other keys.
+  bool _arrowKey(LogicalKeyboardKey key, bool shift) {
+    if (key == LogicalKeyboardKey.arrowLeft) {
       _editor.moveLeft(extend: shift);
     } else if (key == LogicalKeyboardKey.arrowRight) {
       _editor.moveRight(extend: shift);
@@ -746,9 +783,9 @@ class _EditorViewState extends State<EditorView>
     } else if (key == LogicalKeyboardKey.arrowDown) {
       _moveVertically(up: false, extend: shift);
     } else {
-      return KeyEventResult.ignored;
+      return false;
     }
-    return KeyEventResult.handled;
+    return true;
   }
 
   /// Moving and deleting by word, line and document, the way each platform
@@ -838,6 +875,37 @@ class _EditorViewState extends State<EditorView>
   /// Cmd/Ctrl + B, I, U, Shift+X (strikethrough), E (code), K (link),
   /// \ (clear formatting), Shift+L/E/R/J (align left, center, right,
   /// justify).
+  /// Read-only: copy, select all, find and Escape; nothing that edits.
+  KeyEventResult _onReadOnlyKey(
+    LogicalKeyboardKey key, {
+    required bool primary,
+    required bool shift,
+  }) {
+    final find = widget.controller.find;
+    if (primary && !shift && key == LogicalKeyboardKey.keyC) {
+      // In a browser, its copy event (see _listenToBrowserClipboard).
+      if (kIsWeb) return KeyEventResult.ignored;
+      copySelection();
+    } else if (primary && key == LogicalKeyboardKey.keyA) {
+      _editor.selectAll();
+    } else if (primary && !shift && key == LogicalKeyboardKey.keyF ||
+        key == LogicalKeyboardKey.keyH &&
+            HardwareKeyboard.instance.isControlPressed &&
+            defaultTargetPlatform != TargetPlatform.macOS &&
+            defaultTargetPlatform != TargetPlatform.iOS) {
+      // Ctrl+H (find and replace) opens just Find.
+      find.open();
+    } else if (primary && key == LogicalKeyboardKey.keyG) {
+      if (!find.isOpen) find.open();
+      shift ? find.previous() : find.next();
+    } else if (key == LogicalKeyboardKey.escape && find.isOpen) {
+      find.close();
+    } else if (primary || !_arrowKey(key, shift)) {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
   VoidCallback? _formattingShortcut(LogicalKeyboardKey key, bool shift) {
     if (shift) {
       final alignment = switch (key) {
@@ -1050,7 +1118,7 @@ class _EditorViewState extends State<EditorView>
 
   /// Copies the selection, then deletes it.
   Future<void> cutSelection() async {
-    if (_editor.selection.isCollapsed) return;
+    if (_editor.selection.isCollapsed || _readOnly) return;
     final copied = copySelection();
     _editor.deleteSelection();
     await copied;
@@ -1060,6 +1128,7 @@ class _EditorViewState extends State<EditorView>
   /// as it was, else its HTML (from a web page or an office suite,
   /// cleaned by the HTML parser), else its plain text.
   Future<void> paste() async {
+    if (_readOnly) return;
     final data = await RichClipboard.read();
     if (mounted) _paste(data);
   }
@@ -1091,13 +1160,13 @@ class _EditorViewState extends State<EditorView>
     _stopBrowserClipboard = listenToBrowserClipboard(
       onCopy: () => _focusNode.hasFocus ? _copy() : null,
       onCut: () {
-        if (!_focusNode.hasFocus) return null;
+        if (!_focusNode.hasFocus || _readOnly) return null;
         final data = _copy();
         if (data != null) _editor.deleteSelection();
         return data;
       },
       onPaste: (data) {
-        if (!_focusNode.hasFocus) return false;
+        if (!_focusNode.hasFocus || _readOnly) return false;
         _hideMenu();
         return _paste(data);
       },
@@ -1153,8 +1222,9 @@ class _EditorViewState extends State<EditorView>
     }
 
     final selected = !_editor.selection.isCollapsed;
+    final editable = !_readOnly;
     return [
-      if (selected)
+      if (selected && editable)
         ContextMenuButtonItem(
           type: ContextMenuButtonType.cut,
           onPressed: () => run(cutSelection),
@@ -1164,10 +1234,11 @@ class _EditorViewState extends State<EditorView>
           type: ContextMenuButtonType.copy,
           onPressed: () => run(copySelection),
         ),
-      ContextMenuButtonItem(
-        type: ContextMenuButtonType.paste,
-        onPressed: () => run(paste),
-      ),
+      if (editable)
+        ContextMenuButtonItem(
+          type: ContextMenuButtonType.paste,
+          onPressed: () => run(paste),
+        ),
       ContextMenuButtonItem(
         type: ContextMenuButtonType.selectAll,
         onPressed: () => run(_editor.selectAll),
@@ -1249,13 +1320,18 @@ class _EditorViewState extends State<EditorView>
     // caret; mice, trackpads and styluses select immediately.
     if (event.kind == PointerDeviceKind.touch) return;
     if (event.buttons & kPrimaryButton == 0) return;
-    if (_linkModifierPressed) {
+    if (_linkModifierPressed || _readOnly) {
       final href = _linkAtGlobal(event.position);
       if (href != null && widget.onLinkTap != null) {
         _dragAnchor = null;
         widget.onLinkTap!(href);
         return;
       }
+    }
+    final line = _tableLineAt(event.position);
+    if (line != null) {
+      _pressLine(line, extend: HardwareKeyboard.instance.isShiftPressed);
+      return;
     }
     _press(event.position, event.timeStamp);
   }
@@ -1302,7 +1378,7 @@ class _EditorViewState extends State<EditorView>
     final over =
         widget.onLinkTap != null &&
         position != null &&
-        _linkModifierPressed &&
+        (_linkModifierPressed || _readOnly) &&
         _linkAtGlobal(position) != null;
     if (over != _overLink && mounted) setState(() => _overLink = over);
   }
@@ -1310,11 +1386,13 @@ class _EditorViewState extends State<EditorView>
   void _onHover(PointerHoverEvent event) {
     _hoverPosition = event.position;
     _updateLinkCursor();
+    _setLineHover(_tableLineAt(event.position));
   }
 
   void _onExit(PointerExitEvent event) {
     _hoverPosition = null;
     _updateLinkCursor();
+    _setLineHover(null);
   }
 
   /// Pressing or releasing ⌘/Ctrl without moving the mouse updates the
@@ -1326,6 +1404,11 @@ class _EditorViewState extends State<EditorView>
 
   void _onPointerMove(PointerMoveEvent event) {
     if (event.kind == PointerDeviceKind.touch || _resizingTable) return;
+    final lineDrag = _lineDrag;
+    if (lineDrag != null && event.buttons & kPrimaryButton != 0) {
+      _dragLineTo(lineDrag, event.position);
+      return;
+    }
     if (event.buttons & kPrimaryButton == 0 || _dragAnchor == null) return;
     _dragTo(event.position);
     _autoScroll(event.position, _dragTo);
@@ -1333,10 +1416,28 @@ class _EditorViewState extends State<EditorView>
 
   void _onPointerUp(PointerEvent event) {
     if (event.kind != PointerDeviceKind.touch) _stopAutoScroll();
+    if (_lineDrag != null) setState(() => _lineDrag = null);
   }
 
   void _onTouchTap(TapUpDetails details) {
     if (details.kind != PointerDeviceKind.touch) return;
+    if (_readOnly) {
+      // A tap on a link opens it.
+      final href = _linkAtGlobal(details.globalPosition);
+      if (href != null && widget.onLinkTap != null) {
+        _hideMenu();
+        widget.onLinkTap!(href);
+        return;
+      }
+    }
+    final line = _tableLineAt(details.globalPosition);
+    if (line != null) {
+      _hideMenu();
+      _pressLine(line, extend: false);
+      _lineDrag = null;
+      _showSelectionMenu();
+      return;
+    }
     final before = _editor.selection;
     final hadMenu = _menu.isShown || _menuJustClosed;
     _hideMenu();
@@ -1346,11 +1447,153 @@ class _EditorViewState extends State<EditorView>
       // A double tap selected a word, a triple tap the paragraph.
       setState(() => _showHandles = true);
       _showSelectionMenu();
-    } else if (_clickCount == 1 && selection == before && !hadMenu) {
+    } else if (_clickCount == 1 &&
+        selection == before &&
+        !hadMenu &&
+        !_readOnly) {
       // A tap on the caret: Paste and Select all.
       _showSelectionMenu();
     }
-    if (selection.isCollapsed) setState(() => _showCaretHandle = true);
+    if (selection.isCollapsed && !_readOnly) {
+      setState(() => _showCaretHandle = true);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Whole rows and columns: a click just left of a table's row selects
+  // the row, just above a column the column; drag or Shift-click for more.
+
+  /// How far outside the table (and inside it) the strips reach.
+  static const double _lineOutside = 14;
+  static const double _lineInside = 4;
+
+  /// The row or column strip under the pointer, for its cursor.
+  _TableLine? _lineHover;
+
+  /// The rows or columns being chosen by dragging, from [_TableLine.index].
+  _TableLine? _lineDrag;
+
+  /// Where the last row or column selection started, for Shift-click.
+  _TableLine? _lineAnchor;
+
+  void _setLineHover(_TableLine? line) {
+    final was = _lineHover;
+    if (was?.tableId == line?.tableId && was?.row == line?.row) {
+      _lineHover = line;
+      return;
+    }
+    if (mounted) setState(() => _lineHover = line);
+  }
+
+  /// The row strip (left of a table) or column strip (above it) under
+  /// [global], if any.
+  _TableLine? _tableLineAt(Offset global) {
+    for (final block in _editor.document.blocks) {
+      if (block is! TableBlock) continue;
+      final edges = _tableEdges(block);
+      if (edges == null) continue;
+      final (:bounds, :rowTops, :columnLefts) = edges;
+      final inRows = global.dy >= bounds.top && global.dy < bounds.bottom;
+      final inColumns = global.dx >= bounds.left && global.dx < bounds.right;
+      if (inRows &&
+          global.dx >= bounds.left - _lineOutside &&
+          global.dx < bounds.left + _lineInside) {
+        return (
+          tableId: block.id,
+          row: true,
+          index: _indexAt(rowTops, global.dy),
+        );
+      }
+      if (inColumns &&
+          global.dy >= bounds.top - _lineOutside &&
+          global.dy < bounds.top + _lineInside) {
+        return (
+          tableId: block.id,
+          row: false,
+          index: _indexAt(columnLefts, global.dx),
+        );
+      }
+    }
+    return null;
+  }
+
+  /// Table [table]'s outline on screen and where each row and column
+  /// starts (null for one only covered by merged cells), from its cells.
+  ({Rect bounds, List<double?> rowTops, List<double?> columnLefts})?
+  _tableEdges(TableBlock table) {
+    final rowTops = List<double?>.filled(table.rowCount, null);
+    final columnLefts = List<double?>.filled(table.columnCount, null);
+    Rect? bounds;
+    for (var r = 0; r < table.rowCount; r++) {
+      for (final (c, cell) in table.cellsInRow(r)) {
+        if (table.ownerOf(r, c) != (r, c)) continue;
+        final box = _cellBox(cell.id);
+        if (box == null) return null;
+        final rect = box.localToGlobal(Offset.zero) & box.size;
+        rowTops[r] = rect.top;
+        columnLefts[c] = rect.left;
+        bounds = bounds == null ? rect : bounds.expandToInclude(rect);
+      }
+    }
+    return bounds == null
+        ? null
+        : (bounds: bounds, rowTops: rowTops, columnLefts: columnLefts);
+  }
+
+  /// The last row (or column) starting at or before [at].
+  static int _indexAt(List<double?> starts, double at) {
+    var index = 0;
+    for (var i = 0; i < starts.length; i++) {
+      final start = starts[i];
+      if (start != null && start <= at) index = i;
+    }
+    return index;
+  }
+
+  void _pressLine(_TableLine line, {required bool extend}) {
+    _requestKeyboard();
+    _dragAnchor = null;
+    _clickCount = 0;
+    final anchor = _lineAnchor;
+    final from =
+        extend &&
+            anchor != null &&
+            anchor.tableId == line.tableId &&
+            anchor.row == line.row
+        ? anchor
+        : line;
+    _lineAnchor = from;
+    setState(() => _lineDrag = from);
+    _selectLines(from, line.index);
+  }
+
+  void _selectLines(_TableLine from, int to) {
+    final table = _editor.document.blockById(from.tableId);
+    if (table is! TableBlock) return;
+    // The start may be from before rows or columns were deleted.
+    final last = (from.row ? table.rowCount : table.columnCount) - 1;
+    final a = math.min(from.index, last);
+    final b = math.min(to, last);
+    if (from.row) {
+      _editor.selectTableRows(from.tableId, a, b);
+    } else {
+      _editor.selectTableColumns(from.tableId, a, b);
+    }
+  }
+
+  /// While dragging from a strip: the rows (or columns) up to the one
+  /// under the pointer, wherever it is beside or over the table.
+  void _dragLineTo(_TableLine from, Offset global) {
+    final table = _editor.document.blockById(from.tableId);
+    if (table is! TableBlock) return;
+    final edges = _tableEdges(table);
+    if (edges == null) return;
+    _selectLines(
+      from,
+      from.row
+          ? _indexAt(edges.rowTops, global.dy)
+          : _indexAt(edges.columnLefts, global.dx),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -1730,7 +1973,7 @@ class _EditorViewState extends State<EditorView>
       _dragAnchor = whole;
       _dragUnit = 1;
       _editor.setSelection(whole);
-      if (_clickCount == 2) widget.onImageRequested?.call();
+      if (_clickCount == 2 && !_readOnly) widget.onImageRequested?.call();
       return;
     }
     if (_clickCount == 1 && HardwareKeyboard.instance.isShiftPressed) {
@@ -2029,7 +2272,10 @@ class _EditorViewState extends State<EditorView>
         selectionStyle.selectionColor ??
         const Color(0x661A73E8);
     final showCaret =
-        _focusNode.hasFocus && _caretVisible && selection.isCollapsed;
+        _focusNode.hasFocus &&
+        _caretVisible &&
+        selection.isCollapsed &&
+        !_readOnly;
     final look = _Look(
       style: style,
       selection: selection,
@@ -2051,6 +2297,10 @@ class _EditorViewState extends State<EditorView>
       child: MouseRegion(
         cursor: _resizingTable
             ? SystemMouseCursors.resizeColumn
+            : (_lineDrag?.row ?? _lineHover?.row) == true
+            ? SystemMouseCursors.resizeRight
+            : (_lineDrag?.row ?? _lineHover?.row) == false
+            ? SystemMouseCursors.resizeDown
             : _overLink
             ? SystemMouseCursors.click
             : SystemMouseCursors.text,
@@ -2114,6 +2364,7 @@ class _EditorViewState extends State<EditorView>
                     constraints: const BoxConstraints(maxWidth: 460),
                     child: FindBar(
                       controller: find,
+                      canReplace: !_readOnly,
                       onClose: _focusNode.requestFocus,
                     ),
                   ),
@@ -2137,6 +2388,22 @@ class _EditorViewState extends State<EditorView>
   /// table cell's). [selected] gives the indices in [siblings] of the
   /// selection's first and last block, when the selection is (partly) in
   /// this list; [spacing] goes between blocks.
+  /// The placeholder for [block] if it is the document's only block and
+  /// empty.
+  TextSpan? _placeholderFor(ParagraphBlock block, TextStyle style) {
+    final text = widget.placeholder;
+    if (text == null || text.isEmpty || block.length != 0) return null;
+    final blocks = _editor.document.blocks;
+    if (blocks.length != 1 || blocks.first.id != block.id) return null;
+    final color = style.color ?? const Color(0xFF000000);
+    return TextSpan(
+      text: text,
+      style: style
+          .copyWith(color: color.withValues(alpha: color.a * 0.4))
+          .merge(widget.placeholderStyle),
+    );
+  }
+
   Widget _blockView(
     _Look look,
     List<Block> siblings,
@@ -2174,7 +2441,7 @@ class _EditorViewState extends State<EditorView>
                   inSelection &&
                   (i > selected.first || start.offset == 0) &&
                   (i < selected.last || end.offset == 1),
-              showControls: look.selectedImage == block.id,
+              showControls: look.selectedImage == block.id && !_readOnly,
               handleLinks: _handleLinksFor(block.id),
               caretOffset: block.id == selection.extent.blockId
                   ? selection.extent.offset
@@ -2266,6 +2533,7 @@ class _EditorViewState extends State<EditorView>
               handleLinks: _handleLinksFor(block.id),
               findMatches: widget.controller.find.matchesIn(block.id),
               findMatchColor: widget.findMatchColor,
+              placeholder: _placeholderFor(block, textStyle),
             ),
           ),
         );
@@ -2302,8 +2570,10 @@ class _EditorViewState extends State<EditorView>
       showCaret: look.showCaret,
       cellKey: (cell) => _cellKeyFor(cell.id),
       handleLinks: _handleLinksFor(table.id),
-      onColumnWidthsChanged: (widths) =>
-          _editor.setTableColumnWidths(table.id, widths),
+      showGuides: !_readOnly,
+      onColumnWidthsChanged: _readOnly
+          ? null
+          : (widths) => _editor.setTableColumnWidths(table.id, widths),
       onResizeStart: () => setState(() => _resizingTable = true),
       onResizeEnd: () => setState(() => _resizingTable = false),
       cellBuilder: (cell, row, column) {
@@ -2425,3 +2695,6 @@ class _CaretKnobPainter extends CustomPainter {
   bool shouldRepaint(_CaretKnobPainter old) =>
       old.color != color || old.gap != gap || old.radius != radius;
 }
+
+/// A table's row ([row] true) or column, by [index].
+typedef _TableLine = ({String tableId, bool row, int index});

@@ -373,7 +373,9 @@ void main() {
 
   group('HTML', () {
     test('merged cells are written with rowspan and colspan', () {
-      final html = serializeHtml(Document([mergedGrid()]));
+      final html = serializeHtml(
+        Document([mergedGrid().copyWith(borderWidth: 0)]),
+      );
       expect(
         html,
         contains(
@@ -453,6 +455,7 @@ void main() {
       final t = TableBlock(
         id: 't',
         headerRow: true,
+        borderWidth: 0,
         rows: [
           [cell('h', rowSpan: 2), cell('h2')],
           [cell('x', empty: true), cell('b2')],
