@@ -238,6 +238,31 @@ to it.
     reads and writes `- [ ]` / `- [x]` and `---`. Lines are `<hr>`, take
     the caret before or after them like pictures, and are styled with
     `dividerColor` and `dividerThickness`.
+27. ✅ Custom toolbar: `PureEditorToolbar.items` picks which tools show
+    and in what order (`PureEditorTool.bold`, `PureEditorTool.separator`,
+    …; `PureEditorToolbar.defaultItems` is the full set), and takes the
+    app's own `PureEditorToolbarButton`s (icon, tooltip, `onPressed`,
+    `isActive`, `isEnabled`, `enabledWhenReadOnly`) and
+    `PureEditorToolbarWidget`s (any widget, rebuilt as the document
+    changes). `PureEditorToolbar.icons` takes a `PureEditorToolbarIcons`
+    with only the icons to change; any widget works as an icon.
+
+    ```dart
+    PureEditorToolbar(
+      controller: controller,
+      items: [
+        ...PureEditorToolbar.defaultItems,
+        PureEditorTool.separator,
+        PureEditorToolbarButton(
+          icon: const Icon(Icons.save_outlined),
+          tooltip: 'Save',
+          onPressed: (controller) => save(controller.toHtml()),
+          enabledWhenReadOnly: true,
+        ),
+      ],
+      icons: const PureEditorToolbarIcons(bold: Icon(MyIcons.bold)),
+    )
+    ```
 
 ## Known gaps
 
