@@ -47,14 +47,20 @@ class BlockFrame extends StatelessWidget {
               width: styles.listMarkerWidth,
               child: Padding(
                 padding: const EdgeInsets.only(right: 6),
-                child: Text(
-                  styles.listMarker(type, format.indent, ordinal),
-                  style: textStyle,
-                  textAlign: TextAlign.right,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.visible,
-                ),
+                child: type == BlockType.checkList
+                    ? _CheckBox(
+                        checked: format.checked,
+                        textStyle: textStyle,
+                        styles: styles,
+                      )
+                    : Text(
+                        styles.listMarker(type, format.indent, ordinal),
+                        style: textStyle,
+                        textAlign: TextAlign.right,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.visible,
+                      ),
               ),
             ),
             Expanded(child: child),
@@ -95,4 +101,87 @@ class BlockFrame extends StatelessWidget {
       _ => child,
     };
   }
+}
+
+/// A checklist item's box, as high as its first line of text and at the
+/// right of the marker column. The editor view handles clicks on it.
+class _CheckBox extends StatelessWidget {
+  const _CheckBox({
+    required this.checked,
+    required this.textStyle,
+    required this.styles,
+  });
+
+  final bool checked;
+  final TextStyle textStyle;
+  final PureEditorStyles styles;
+
+  @override
+  Widget build(BuildContext context) {
+    final fontSize = textStyle.fontSize ?? 14;
+    final lineHeight = fontSize * (textStyle.height ?? 1.2);
+    final side = (fontSize * 1.05).clamp(12.0, 22.0);
+    return SizedBox(
+      height: MediaQuery.textScalerOf(context).scale(lineHeight),
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: CustomPaint(
+          size: Size.square(side),
+          painter: _CheckBoxPainter(
+            checked: checked,
+            border: styles.checkboxColor,
+            fill: styles.checkedColor,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CheckBoxPainter extends CustomPainter {
+  const _CheckBoxPainter({
+    required this.checked,
+    required this.border,
+    required this.fill,
+  });
+
+  final bool checked;
+  final Color border;
+  final Color fill;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final box = RRect.fromRectAndRadius(
+      (Offset.zero & size).deflate(1),
+      Radius.circular(size.width * 0.2),
+    );
+    if (!checked) {
+      canvas.drawRRect(
+        box,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5
+          ..color = border,
+      );
+      return;
+    }
+    canvas.drawRRect(box, Paint()..color = fill);
+    final w = size.width;
+    canvas.drawPath(
+      Path()
+        ..moveTo(w * 0.24, w * 0.52)
+        ..lineTo(w * 0.42, w * 0.70)
+        ..lineTo(w * 0.77, w * 0.32),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w * 0.13
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = const Color(0xFFFFFFFF),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CheckBoxPainter old) =>
+      old.checked != checked || old.border != border || old.fill != fill;
 }

@@ -30,6 +30,14 @@ class PureEditorStyles {
       horizontal: 8,
       vertical: 6,
     ),
+    this.checkboxColor = const Color(0xFF80868B),
+    this.checkedColor = const Color(0xFF1A73E8),
+    this.checkedItemStyle = const TextStyle(
+      color: Color(0xFF80868B),
+      decoration: TextDecoration.lineThrough,
+    ),
+    this.dividerColor = const Color(0x55808080),
+    this.dividerThickness = 1,
   });
 
   /// Font size multipliers for heading 1, 2, 3.
@@ -56,6 +64,18 @@ class PureEditorStyles {
 
   /// Space between a cell's border and its text.
   final EdgeInsets tableCellPadding;
+
+  /// A checklist item's box: its border unticked, its fill ticked.
+  final Color checkboxColor;
+  final Color checkedColor;
+
+  /// Added to a ticked checklist item's text (by default greyed and
+  /// struck through); null to draw it like an unticked one.
+  final TextStyle? checkedItemStyle;
+
+  /// A horizontal line's colour and thickness.
+  final Color dividerColor;
+  final double dividerThickness;
 
   final Color linkColor;
   final Color codeBackground;
@@ -197,7 +217,12 @@ class PureEditorStyles {
       other.listMarkerWidth == listMarkerWidth &&
       other.tableBorderColor == tableBorderColor &&
       other.tableHeaderBackground == tableHeaderBackground &&
-      other.tableCellPadding == tableCellPadding;
+      other.tableCellPadding == tableCellPadding &&
+      other.checkboxColor == checkboxColor &&
+      other.checkedColor == checkedColor &&
+      other.checkedItemStyle == checkedItemStyle &&
+      other.dividerColor == dividerColor &&
+      other.dividerThickness == dividerThickness;
 
   @override
   int get hashCode => Object.hash(
@@ -216,6 +241,11 @@ class PureEditorStyles {
     tableBorderColor,
     tableHeaderBackground,
     tableCellPadding,
+    checkboxColor,
+    checkedColor,
+    checkedItemStyle,
+    dividerColor,
+    dividerThickness,
   );
 }
 

@@ -81,6 +81,8 @@ class _BlockWriter {
           } else {
             _block(_table(block));
           }
+        case DividerBlock():
+          _block('---');
         case ParagraphBlock():
           if (keepHtml && _needsHtml(block)) {
             // Quote and code lines go as one group, as in HTML.
@@ -135,7 +137,9 @@ class _BlockWriter {
               }
               i = end;
               continue;
-            case BlockType.bulletList || BlockType.numberedList:
+            case BlockType.bulletList ||
+                BlockType.numberedList ||
+                BlockType.checkList:
               _listItem(block, ordinals[i] ?? 1, listIndents);
             case BlockType.heading1 || BlockType.heading2 || BlockType.heading3:
               final level = block.type.index - BlockType.heading1.index + 1;
@@ -163,7 +167,16 @@ class _BlockWriter {
     final start = level == 0 || indents.isEmpty
         ? 0
         : indents[(level - 1).clamp(0, indents.length - 1)];
-    final marker = block.type == BlockType.bulletList ? '- ' : '$ordinal. ';
+    final marker = switch (block.type) {
+      BlockType.numberedList => '$ordinal. ',
+      _ => '- ',
+    };
+    // A checklist item's box is part of its text, after the marker.
+    final box = block.type != BlockType.checkList
+        ? ''
+        : block.checked
+        ? '[x] '
+        : '[ ] ';
     final contentIndent = start + marker.length;
     if (indents.length > level) {
       indents[level] = contentIndent;
@@ -172,7 +185,7 @@ class _BlockWriter {
     }
     final text = _inline(block.content);
     final lines = text.split('\n');
-    final item = StringBuffer('${' ' * start}$marker${lines.first}');
+    final item = StringBuffer('${' ' * start}$marker$box${lines.first}');
     for (final line in lines.skip(1)) {
       item.write('\n${' ' * contentIndent}$line');
     }
@@ -262,7 +275,7 @@ class _BlockWriter {
             if (text.isNotEmpty) parts.add(text);
           case ImageBlock():
             parts.add(_image(block));
-          case TableBlock():
+          case TableBlock() || DividerBlock():
             break;
         }
       }

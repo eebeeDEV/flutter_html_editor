@@ -47,6 +47,10 @@ class PureEditorStringsEs extends PureEditorStrings {
   @override
   String get quote => 'Cita';
   @override
+  String get checklist => 'Lista de tareas';
+  @override
+  String get horizontalLine => 'Línea horizontal';
+  @override
   String get decreaseIndent => 'Reducir sangría';
   @override
   String get increaseIndent => 'Aumentar sangría';

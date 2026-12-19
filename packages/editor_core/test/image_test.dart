@@ -20,6 +20,7 @@ String shape(Editor e) => e.document.blocks
       (b) => switch (b) {
         ParagraphBlock() => b.text,
         ImageBlock() => '[${b.id}]',
+        DividerBlock() => '---',
         TableBlock() => '<${b.id}>',
       },
     )
