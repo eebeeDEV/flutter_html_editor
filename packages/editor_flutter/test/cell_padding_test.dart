@@ -8,10 +8,10 @@ TableBlockCell cell(String id) => TableBlockCell(
 );
 
 void main() {
-  late EditorController controller;
+  late PureEditorController controller;
 
   Future<void> pumpEditor(WidgetTester tester, {double? padding}) async {
-    controller = EditorController(
+    controller = PureEditorController(
       document: Document([
         ParagraphBlock(id: 'x', text: 'before'),
         TableBlock(
@@ -33,13 +33,13 @@ void main() {
         home: Scaffold(
           body: Column(
             children: [
-              EditorToolbar(
+              PureEditorToolbar(
                 controller: controller,
                 editorFocusNode: focus,
                 collapsible: false,
               ),
               Expanded(
-                child: EditorView(
+                child: PureEditor(
                   controller: controller,
                   focusNode: focus,
                   autofocus: true,
@@ -64,7 +64,7 @@ void main() {
 
   testWidgets("the editor's own padding until one is set", (tester) async {
     await pumpEditor(tester);
-    const own = EditorStyles();
+    const own = PureEditorStyles();
     expect(
       inset(tester),
       Offset(own.tableCellPadding.left, own.tableCellPadding.top),

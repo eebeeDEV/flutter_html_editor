@@ -1,8 +1,8 @@
 import '../editor_strings.dart';
 
 /// The editor's texts in German.
-class GermanEditorStrings extends EditorStrings {
-  const GermanEditorStrings();
+class PureEditorStringsDe extends PureEditorStrings {
+  const PureEditorStringsDe();
 
   @override
   String get cancel => 'Abbrechen';

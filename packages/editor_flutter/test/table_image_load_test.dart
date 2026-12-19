@@ -29,7 +29,7 @@ TableBlockCell _cell(String id, Block block) =>
 
 void main() {
   testWidgets('a row grows when a picture in it loads', (tester) async {
-    final controller = EditorController(
+    final controller = PureEditorController(
       document: Document([
         TableBlock(
           id: 't',
@@ -60,7 +60,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: EditorView(controller: controller, imageProvider: (_) => later),
+          body: PureEditor(controller: controller, imageProvider: (_) => later),
         ),
       ),
     );

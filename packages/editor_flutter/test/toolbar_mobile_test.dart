@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// The toolbar and editor in a phone-sized screen.
 Widget phone(
-  EditorController controller,
+  PureEditorController controller,
   FocusNode focusNode, {
   bool? collapsible,
 }) => MaterialApp(
@@ -15,13 +15,13 @@ Widget phone(
     child: Scaffold(
       body: Column(
         children: [
-          EditorToolbar(
+          PureEditorToolbar(
             controller: controller,
             editorFocusNode: focusNode,
             collapsible: collapsible,
           ),
           Expanded(
-            child: EditorView(
+            child: PureEditor(
               controller: controller,
               focusNode: focusNode,
               autofocus: true,
@@ -34,10 +34,10 @@ Widget phone(
 );
 
 void main() {
-  late EditorController controller;
+  late PureEditorController controller;
   late FocusNode focusNode;
   setUp(() {
-    controller = EditorController.fromPlainText('hello');
+    controller = PureEditorController.fromPlainText('hello');
     focusNode = FocusNode();
   });
   tearDown(() => focusNode.dispose());
@@ -50,12 +50,12 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(phone(controller, focusNode));
     await tester.pump();
-    final tall = tester.getSize(find.byType(EditorToolbar)).height;
+    final tall = tester.getSize(find.byType(PureEditorToolbar)).height;
 
     await tester.tap(collapse);
     await tester.pump();
     expect(find.byKey(const ValueKey('toolbar-row')), findsOneWidget);
-    final short = tester.getSize(find.byType(EditorToolbar)).height;
+    final short = tester.getSize(find.byType(PureEditorToolbar)).height;
     expect(short, lessThan(tall / 2));
     expect(find.byTooltip('Show all tools'), findsOneWidget);
     // Buttons still work from the row, and the editor keeps its focus.
@@ -64,7 +64,7 @@ void main() {
     await tester.tap(collapse);
     await tester.pump();
     expect(find.byKey(const ValueKey('toolbar-row')), findsNothing);
-    expect(tester.getSize(find.byType(EditorToolbar)).height, tall);
+    expect(tester.getSize(find.byType(PureEditorToolbar)).height, tall);
   });
 
   testWidgets('hide-keyboard button only while the keyboard shows', (
@@ -73,7 +73,7 @@ void main() {
     await tester.pumpWidget(phone(controller, focusNode));
     await tester.pump();
     expect(hideKeyboard.hitTestable(), findsNothing);
-    final toolbarHeight = tester.getSize(find.byType(EditorToolbar)).height;
+    final toolbarHeight = tester.getSize(find.byType(PureEditorToolbar)).height;
 
     // The keyboard opens: the window's bottom inset grows.
     tester.view.viewInsets = const FakeViewPadding(bottom: 600);
@@ -81,7 +81,10 @@ void main() {
     await tester.pump();
     expect(focusNode.hasFocus, isTrue);
     // Its place was kept: the other buttons did not move.
-    expect(tester.getSize(find.byType(EditorToolbar)).height, toolbarHeight);
+    expect(
+      tester.getSize(find.byType(PureEditorToolbar)).height,
+      toolbarHeight,
+    );
     await tester.tap(hideKeyboard);
     await tester.pump();
     // The editor lets go of focus (closing the keyboard), keeping the
@@ -103,13 +106,13 @@ void main() {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.reset);
-    controller = EditorController.fromPlainText(
+    controller = PureEditorController.fromPlainText(
       List.generate(40, (i) => 'line $i').join('\n'),
     );
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: EditorView(
+          body: PureEditor(
             controller: controller,
             focusNode: focusNode,
             autofocus: true,

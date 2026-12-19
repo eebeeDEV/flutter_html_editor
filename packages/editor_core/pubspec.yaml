@@ -1,5 +1,5 @@
 name: editor_core
-description: Pure-Dart document model, operations, undo/redo and HTML I/O for the editor. No Flutter imports.
+description: Pure-Dart document model, operations, undo/redo and HTML and Markdown I/O for PureEditor. No Flutter imports.
 version: 0.1.0
 publish_to: none
 

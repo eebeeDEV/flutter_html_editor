@@ -9,7 +9,7 @@ import 'find_controller.dart';
 /// case and whole word toggles, previous / next, and (opened with the
 /// chevron, or with ⌥⌘F / Ctrl+H) a replace row.
 ///
-/// [EditorView] shows one over its top edge while [FindController.isOpen];
+/// [PureEditor] shows one over its top edge while [FindController.isOpen];
 /// an app can also place its own.
 ///
 /// Keys in the fields: Enter goes to the next match (in the replace field,
@@ -121,7 +121,7 @@ class _FindBarState extends State<FindBar> {
   void _replaceAll() {
     final count = _find.replaceAll(_replacement.text);
     setState(() {
-      _notice = EditorStrings.of(context).replaced(count);
+      _notice = PureEditorStrings.of(context).replaced(count);
       _noticeDocument = _find.editor.document;
     });
   }
@@ -151,7 +151,7 @@ class _FindBarState extends State<FindBar> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final strings = EditorStrings.of(context);
+    final strings = PureEditorStrings.of(context);
     final count = _find.matches.length;
     final current = _find.currentIndex;
     final hasQuery = _find.query.isNotEmpty;

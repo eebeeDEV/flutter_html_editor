@@ -14,15 +14,15 @@ Document longDocument(int count) => Document([
 ]);
 
 void main() {
-  late EditorController controller;
+  late PureEditorController controller;
 
   Future<void> pumpEditor(WidgetTester tester, {int count = 400}) async {
-    controller = EditorController(document: longDocument(count));
+    controller = PureEditorController(document: longDocument(count));
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: EditorView(controller: controller, autofocus: true),
+          body: PureEditor(controller: controller, autofocus: true),
         ),
       ),
     );
@@ -37,7 +37,7 @@ void main() {
   bool onScreen(WidgetTester tester, String id) {
     final found = paragraph(id);
     if (found.evaluate().isEmpty) return false;
-    final view = tester.getRect(find.byType(EditorView));
+    final view = tester.getRect(find.byType(PureEditor));
     final rect = tester.getRect(found);
     return rect.bottom > view.top && rect.top < view.bottom;
   }
@@ -99,7 +99,7 @@ void main() {
   ) async {
     await pumpEditor(tester);
     await clickIn(tester, 'p0');
-    final screen = tester.getSize(find.byType(EditorView)).height;
+    final screen = tester.getSize(find.byType(PureEditor)).height;
     double caretY() {
       final id = controller.selection.extent.blockId;
       return tester.getTopLeft(paragraph(id)).dy;

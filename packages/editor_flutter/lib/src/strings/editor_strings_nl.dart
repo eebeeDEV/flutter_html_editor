@@ -1,8 +1,8 @@
 import '../editor_strings.dart';
 
 /// The editor's texts in Dutch.
-class DutchEditorStrings extends EditorStrings {
-  const DutchEditorStrings();
+class PureEditorStringsNl extends PureEditorStrings {
+  const PureEditorStringsNl();
 
   @override
   String get cancel => 'Annuleren';

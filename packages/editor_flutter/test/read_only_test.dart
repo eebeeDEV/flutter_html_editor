@@ -33,7 +33,7 @@ void fakeClipboard(WidgetTester tester) {
 
 late List<String> linksOpened;
 
-Future<EditorController> pumpEditor(
+Future<PureEditorController> pumpEditor(
   WidgetTester tester, {
   Document? document,
   bool readOnly = true,
@@ -41,14 +41,14 @@ Future<EditorController> pumpEditor(
   String? placeholder,
 }) async {
   linksOpened = [];
-  final controller = EditorController(
+  final controller = PureEditorController(
     document: document ?? Document([ParagraphBlock(id: 'p', text: 'hello')]),
     readOnly: readOnly,
   );
   addTearDown(controller.dispose);
   final editor = DefaultTextStyle(
     style: const TextStyle(fontSize: 16, color: Color(0xFF000000)),
-    child: EditorView(
+    child: PureEditor(
       controller: controller,
       autofocus: true,
       onLinkTap: linksOpened.add,
@@ -62,7 +62,7 @@ Future<EditorController> pumpEditor(
         body: toolbar
             ? Column(
                 children: [
-                  EditorToolbar(controller: controller),
+                  PureEditorToolbar(controller: controller),
                   Expanded(child: editor),
                 ],
               )

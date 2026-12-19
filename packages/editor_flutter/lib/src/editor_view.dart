@@ -29,8 +29,8 @@ import 'find_bar.dart';
 /// One editor-wide text input connection and one selection span all blocks;
 /// each block is rendered by its own render object (see
 /// [ParagraphBlockView]).
-class EditorView extends StatefulWidget {
-  const EditorView({
+class PureEditor extends StatefulWidget {
+  const PureEditor({
     super.key,
     required this.controller,
     this.focusNode,
@@ -40,12 +40,12 @@ class EditorView extends StatefulWidget {
     this.selectionColor,
     this.padding = const EdgeInsets.all(16),
     this.paragraphSpacing = 8,
-    this.styles = const EditorStyles(),
+    this.styles = const PureEditorStyles(),
     this.onLinkRequested,
     this.onLinkTap,
     this.backgroundColor,
     this.onImageRequested,
-    this.imageProvider = defaultEditorImageProvider,
+    this.imageProvider = defaultPureEditorImageProvider,
     this.showFindBar = true,
     this.findMatchColor = const Color(0x80FFD54F),
     this.placeholder,
@@ -55,7 +55,7 @@ class EditorView extends StatefulWidget {
     this.onImageDropped,
   });
 
-  final EditorController controller;
+  final PureEditorController controller;
   final FocusNode? focusNode;
   final bool autofocus;
 
@@ -67,7 +67,7 @@ class EditorView extends StatefulWidget {
   final double paragraphSpacing;
 
   /// How bold, links, code, ... look.
-  final EditorStyles styles;
+  final PureEditorStyles styles;
 
   /// Called on Cmd/Ctrl+K. The app shows its own link dialog and then calls
   /// `controller.editor.setLink(...)`.
@@ -92,7 +92,7 @@ class EditorView extends StatefulWidget {
 
   /// Turns an image's `src` into pixels. Replace it to load images from
   /// assets, add authentication headers, cache them, ...
-  final EditorImageProvider imageProvider;
+  final PureEditorImageProvider imageProvider;
 
   /// Shows a [FindBar] over the editor's top edge while
   /// `controller.find` is open (⌘F / Ctrl+F). Turn it off to place your
@@ -126,10 +126,10 @@ class EditorView extends StatefulWidget {
   final FutureOr<String?> Function(DroppedFile file)? onImageDropped;
 
   @override
-  State<EditorView> createState() => _EditorViewState();
+  State<PureEditor> createState() => _PureEditorState();
 }
 
-class _EditorViewState extends State<EditorView>
+class _PureEditorState extends State<PureEditor>
     with TextInputClient, DeltaTextInputClient, WidgetsBindingObserver
     implements FileDropListener {
   FocusNode? _ownFocusNode;
@@ -185,7 +185,7 @@ class _EditorViewState extends State<EditorView>
   }
 
   @override
-  void didUpdateWidget(EditorView oldWidget) {
+  void didUpdateWidget(PureEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onEditorChanged);
@@ -255,7 +255,7 @@ class _EditorViewState extends State<EditorView>
   /// from the height of the blocks laid out on the way.
   void _scrollToBlock(
     String blockId,
-    void Function(EditorBlockBox box) show, [
+    void Function(PureEditorBlockBox box) show, [
     int attempt = 0,
   ]) {
     if (!mounted || !_scrollController.hasClients) return;
@@ -1861,7 +1861,7 @@ class _EditorViewState extends State<EditorView>
   bool get _anyHandleVisible => _handlesVisible || _caretHandleVisible;
 
   /// The handles follow these, placed in the blocks holding the
-  /// selection's start and end (see EditorBlockBox.handleLinks).
+  /// selection's start and end (see PureEditorBlockBox.handleLinks).
   final LayerLink _startLink = LayerLink();
   final LayerLink _endLink = LayerLink();
   final OverlayPortalController _handlesPortal = OverlayPortalController();
@@ -2279,9 +2279,9 @@ class _EditorViewState extends State<EditorView>
   // ---------------------------------------------------------------------------
   // Hit-testing and geometry
 
-  EditorBlockBox? _renderFor(String blockId) {
+  PureEditorBlockBox? _renderFor(String blockId) {
     final object = _blockKeys[blockId]?.currentContext?.findRenderObject();
-    return object is EditorBlockBox && object.attached && object.hasSize
+    return object is PureEditorBlockBox && object.attached && object.hasSize
         ? object
         : null;
   }
@@ -2319,7 +2319,7 @@ class _EditorViewState extends State<EditorView>
   /// document start or end. Only blocks currently laid out are considered.
   DocPosition? _positionAtGlobal(Offset global) {
     final document = _editor.document;
-    EditorBlockBox? best;
+    PureEditorBlockBox? best;
     String? bestId;
     var bestDistance = double.infinity;
     // Among blocks at the point's height (a picture the text flows around
@@ -2374,7 +2374,7 @@ class _EditorViewState extends State<EditorView>
   /// before/after the table for points left/right of it.
   DocPosition _positionInTable(
     TableBlock table,
-    EditorBlockBox tableBox,
+    PureEditorBlockBox tableBox,
     Offset global,
   ) {
     final local = tableBox.globalToLocal(global);
@@ -2393,7 +2393,7 @@ class _EditorViewState extends State<EditorView>
       if (distance == 0) break;
     }
     // The block in the cell nearest to the point, by height.
-    EditorBlockBox? best;
+    PureEditorBlockBox? best;
     String? bestId;
     bestDistance = double.infinity;
     for (final block in bestCell?.blocks ?? const <Block>[]) {

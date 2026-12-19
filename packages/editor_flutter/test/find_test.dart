@@ -4,16 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Future<EditorController> pumpEditor(
+Future<PureEditorController> pumpEditor(
   WidgetTester tester,
   String text, {
   bool toolbar = false,
 }) async {
-  final controller = EditorController.fromPlainText(text);
+  final controller = PureEditorController.fromPlainText(text);
   addTearDown(controller.dispose);
   final editor = DefaultTextStyle(
     style: const TextStyle(fontSize: 16, color: Color(0xFF000000)),
-    child: EditorView(controller: controller, autofocus: true),
+    child: PureEditor(controller: controller, autofocus: true),
   );
   await tester.pumpWidget(
     MaterialApp(
@@ -21,7 +21,7 @@ Future<EditorController> pumpEditor(
         body: toolbar
             ? Column(
                 children: [
-                  EditorToolbar(controller: controller),
+                  PureEditorToolbar(controller: controller),
                   Expanded(child: editor),
                 ],
               )
@@ -135,7 +135,7 @@ void main() {
     expect(c.selection, range('p0', 0, 1));
     // Back in the editor.
     c.editor.setSelection(const DocSelection.collapsed(DocPosition('p0', 3)));
-    await tester.tap(find.byType(EditorView), warnIfMissed: false);
+    await tester.tap(find.byType(PureEditor), warnIfMissed: false);
     await tester.pumpAndSettle();
     c.editor.setSelection(const DocSelection.collapsed(DocPosition('p0', 3)));
     await tester.pump();
@@ -216,7 +216,7 @@ void main() {
       ..query = 'line 250';
     await tester.pumpAndSettle();
     expect(c.selection, range('p250', 0, 8));
-    final view = tester.getRect(find.byType(EditorView));
+    final view = tester.getRect(find.byType(PureEditor));
     final line = tester.getRect(
       find.byWidgetPredicate(
         (w) => w is ParagraphBlockView && w.key.toString().contains('p250]'),
@@ -238,7 +238,7 @@ void main() {
   });
 
   testWidgets('matches inside table cells are drawn', (tester) async {
-    final c = EditorController(
+    final c = PureEditorController(
       document: Document([
         ParagraphBlock(id: 'x', text: 'pear'),
         TableBlock(
@@ -261,7 +261,7 @@ void main() {
     addTearDown(c.dispose);
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: EditorView(controller: c)),
+        home: Scaffold(body: PureEditor(controller: c)),
       ),
     );
     c.find

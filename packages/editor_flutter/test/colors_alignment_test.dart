@@ -5,11 +5,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  late EditorController controller;
+  late PureEditorController controller;
   late FocusNode focus;
 
   Future<void> pumpEditor(WidgetTester tester, String html) async {
-    controller = EditorController.fromHtml(html);
+    controller = PureEditorController.fromHtml(html);
     focus = FocusNode();
     addTearDown(focus.dispose);
     tester.view.physicalSize = const Size(1400, 900);
@@ -20,13 +20,13 @@ void main() {
         home: Scaffold(
           body: Column(
             children: [
-              EditorToolbar(
+              PureEditorToolbar(
                 controller: controller,
                 editorFocusNode: focus,
                 collapsible: false,
               ),
               Expanded(
-                child: EditorView(
+                child: PureEditor(
                   controller: controller,
                   focusNode: focus,
                   autofocus: true,
@@ -164,7 +164,7 @@ void main() {
       '<p>left</p><p style="text-align:center">mid</p>'
       '<p style="text-align:right">end</p>',
     );
-    EditorBlockBox box(int i) => tester
+    PureEditorBlockBox box(int i) => tester
         .renderObjectList<RenderParagraphBlock>(find.byType(ParagraphBlockView))
         .elementAt(i);
     final width = (box(0) as RenderBox).size.width;

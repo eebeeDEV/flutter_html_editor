@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// character is as wide as the font size: 16 here).
 Future<void> pumpEditor(
   WidgetTester tester,
-  EditorController controller, {
+  PureEditorController controller, {
   Size size = const Size(400, 600),
 }) async {
   tester.view.physicalSize = size;
@@ -18,7 +18,7 @@ Future<void> pumpEditor(
       home: Scaffold(
         body: DefaultTextStyle(
           style: const TextStyle(fontSize: 16, color: Color(0xFF000000)),
-          child: EditorView(controller: controller, autofocus: true),
+          child: PureEditor(controller: controller, autofocus: true),
         ),
       ),
     ),
@@ -39,7 +39,7 @@ DocSelection caret(String id, int offset) =>
 void main() {
   group('caret handle', () {
     testWidgets('a tap shows it; dragging it moves the caret', (tester) async {
-      final controller = EditorController.fromPlainText('hello world');
+      final controller = PureEditorController.fromPlainText('hello world');
       await pumpEditor(tester, controller);
       final line = tester.getRect(find.byType(ParagraphBlockView));
       final handle = find.byKey(const ValueKey('caret-handle'));
@@ -73,7 +73,7 @@ void main() {
     });
 
     testWidgets('typing or a mouse click hides it', (tester) async {
-      final controller = EditorController.fromPlainText('hello world');
+      final controller = PureEditorController.fromPlainText('hello world');
       await pumpEditor(tester, controller);
       final line = tester.getRect(find.byType(ParagraphBlockView));
       final handle = find.byKey(const ValueKey('caret-handle'));
@@ -104,7 +104,7 @@ void main() {
     });
 
     testWidgets('a tap on the handle shows the menu', (tester) async {
-      final controller = EditorController.fromPlainText('hello world');
+      final controller = PureEditorController.fromPlainText('hello world');
       await pumpEditor(tester, controller);
       final line = tester.getRect(find.byType(ParagraphBlockView));
       await tester.tapAt(
@@ -124,7 +124,7 @@ void main() {
 
   group('scrolling while dragging', () {
     /// 60 numbered lines: far taller than the window.
-    EditorController longText() => EditorController.fromPlainText(
+    PureEditorController longText() => PureEditorController.fromPlainText(
       [for (var i = 0; i < 60; i++) 'line $i'].join('\n'),
     );
 
@@ -209,8 +209,8 @@ void main() {
 
   group('column borders with a finger', () {
     // Tests run as Android: the finger's grab area is 24 wide.
-    Future<EditorController> pumpTable(WidgetTester tester) async {
-      final controller = EditorController(
+    Future<PureEditorController> pumpTable(WidgetTester tester) async {
+      final controller = PureEditorController(
         document: Document([
           ParagraphBlock(id: 'x', text: 'before'),
           TableBlock(

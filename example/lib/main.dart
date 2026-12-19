@@ -31,12 +31,12 @@ class ExampleApp extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: _locale,
     builder: (context, locale, _) => MaterialApp(
-      title: 'Editor demo',
+      title: 'PureEditor demo',
       theme: ThemeData(colorSchemeSeed: Colors.indigo),
       locale: locale,
       supportedLocales: [for (final (code, _) in _languages) Locale(code)],
       localizationsDelegates: const [
-        EditorStrings.delegate,
+        PureEditorStrings.delegate,
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
@@ -48,7 +48,7 @@ class ExampleApp extends StatelessWidget {
 
 const _sampleHtml =
     '''
-<h1>Editor demo</h1>
+<h1>PureEditor demo</h1>
 <p>Select text and use the toolbar or <em>keyboard shortcuts</em>:
 <code>Cmd/Ctrl+B</code>, <code>I</code>, <code>U</code>, <code>Shift+X</code>,
 <code>E</code>, <code>K</code>. Links work too:
@@ -120,11 +120,11 @@ const _bundledFonts = [
 ];
 final _fontFamilies = [
   ..._bundledFonts,
-  if (!kIsWeb) ...EditorToolbar.systemFontFamilies,
+  if (!kIsWeb) ...PureEditorToolbar.systemFontFamilies,
 ]..sort();
 
 class _EditorPageState extends State<EditorPage> {
-  final _controller = EditorController.fromHtml(_sampleHtml);
+  final _controller = PureEditorController.fromHtml(_sampleHtml);
   final _focusNode = FocusNode();
 
   /// Null until toggled: shown on wide screens only.
@@ -278,7 +278,7 @@ class _EditorPageState extends State<EditorPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Editor demo'),
+      title: const Text('PureEditor demo'),
       actions: [
         TextButton.icon(
           onPressed: _load,
@@ -328,7 +328,7 @@ class _EditorPageState extends State<EditorPage> {
     ),
     body: Column(
       children: [
-        EditorToolbar(
+        PureEditorToolbar(
           controller: _controller,
           editorFocusNode: _focusNode,
           fontFamilies: _fontFamilies,
@@ -341,7 +341,7 @@ class _EditorPageState extends State<EditorPage> {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final wide = constraints.maxWidth >= _wideLayout;
-              final editor = EditorView(
+              final editor = PureEditor(
                 controller: _controller,
                 focusNode: _focusNode,
                 autofocus: true,

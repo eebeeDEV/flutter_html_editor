@@ -1,5 +1,5 @@
 name: editor_flutter
-description: Flutter rendering, input and selection for editor_core documents.
+description: PureEditor, a rich-text / HTML editor widget for Flutter written in pure Dart.
 version: 0.1.0
 publish_to: none
 

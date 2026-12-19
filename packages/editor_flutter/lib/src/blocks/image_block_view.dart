@@ -10,14 +10,14 @@ import 'block_box.dart';
 
 /// Turns an image block's `src` into something Flutter can draw, or null if
 /// it can't (the block then shows its description instead).
-typedef EditorImageProvider = ImageProvider? Function(String src);
+typedef PureEditorImageProvider = ImageProvider? Function(String src);
 
-/// The default [EditorImageProvider]: pictures embedded as `data:` URIs,
+/// The default [PureEditorImageProvider]: pictures embedded as `data:` URIs,
 /// http(s) URLs, and on the web also relative URLs (relative to the page).
 ///
 /// On the web, a picture from a server that doesn't allow other sites to
 /// read it (no CORS headers) is shown with a plain browser `<img>` instead.
-ImageProvider? defaultEditorImageProvider(String src) {
+ImageProvider? defaultPureEditorImageProvider(String src) {
   if (src.startsWith('data:')) {
     try {
       return MemoryImage(UriData.parse(src).contentAsBytes());
@@ -62,7 +62,7 @@ class ImageBlockView extends StatefulWidget {
 
   final ImageBlock image;
 
-  /// From [EditorImageProvider]; null shows the description instead.
+  /// From [PureEditorImageProvider]; null shows the description instead.
   final ImageProvider? provider;
 
   final Color caretColor;
@@ -328,7 +328,7 @@ class _ImageBar extends StatelessWidget {
         backgroundColor: active ? colors.secondaryContainer : null,
       ),
     );
-    final strings = EditorStrings.of(context);
+    final strings = PureEditorStrings.of(context);
     return ExcludeFocus(
       child: Material(
         color: colors.surfaceContainerHigh,
@@ -482,7 +482,7 @@ class _Unavailable extends StatelessWidget {
           Expanded(
             child: Text(
               image.alt.isEmpty
-                  ? EditorStrings.of(context).imageCantShow
+                  ? PureEditorStrings.of(context).imageCantShow
                   : image.alt,
               style: TextStyle(color: colors.onSurfaceVariant),
               maxLines: 3,
@@ -513,7 +513,7 @@ class _ImageBox extends SingleChildRenderObjectWidget {
 /// The image block's render object: the picture's own box, with the
 /// block geometry the editor needs (the caret goes just left or right of
 /// the picture; clicks left of its middle mean "before", else "after").
-class RenderImageBlock extends RenderProxyBox with EditorBlockBox {
+class RenderImageBlock extends RenderProxyBox with PureEditorBlockBox {
   RenderImageBlock();
 
   @override

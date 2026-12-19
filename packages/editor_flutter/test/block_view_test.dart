@@ -3,18 +3,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Widget host(EditorController controller) => MaterialApp(
+Widget host(PureEditorController controller) => MaterialApp(
   home: Scaffold(
     body: Column(
       children: [
-        EditorToolbar(controller: controller),
-        Expanded(child: EditorView(controller: controller, autofocus: true)),
+        PureEditorToolbar(controller: controller),
+        Expanded(child: PureEditor(controller: controller, autofocus: true)),
       ],
     ),
   ),
 );
 
-List<BlockFormat> formats(EditorController c) => [
+List<BlockFormat> formats(PureEditorController c) => [
   for (final b in c.document.blocks) (b as ParagraphBlock).format,
 ];
 
@@ -38,7 +38,7 @@ void main() {
   testWidgets('renders list markers with numbering and nesting', (
     tester,
   ) async {
-    final controller = EditorController.fromHtml(
+    final controller = PureEditorController.fromHtml(
       '<ol><li>a</li><li>b<ol><li>x</li></ol></li></ol><ul><li>c</li></ul>',
     );
     await tester.pumpWidget(host(controller));
@@ -49,7 +49,9 @@ void main() {
   });
 
   testWidgets('headings render larger than paragraphs', (tester) async {
-    final controller = EditorController.fromHtml('<h1>Big</h1><p>small</p>');
+    final controller = PureEditorController.fromHtml(
+      '<h1>Big</h1><p>small</p>',
+    );
     await tester.pumpWidget(host(controller));
     final heading = tester.renderObject<RenderParagraphBlock>(
       find.byType(ParagraphBlockView).first,
@@ -63,7 +65,9 @@ void main() {
   testWidgets('Tab / Shift+Tab nest list items; Tab elsewhere is ignored', (
     tester,
   ) async {
-    final controller = EditorController.fromHtml('<ul><li>a</li></ul><p>p</p>');
+    final controller = PureEditorController.fromHtml(
+      '<ul><li>a</li></ul><p>p</p>',
+    );
     await tester.pumpWidget(host(controller));
     await tester.pump();
 
@@ -87,7 +91,7 @@ void main() {
   });
 
   testWidgets('block shortcuts', (tester) async {
-    final controller = EditorController.fromPlainText('text');
+    final controller = PureEditorController.fromPlainText('text');
     await tester.pumpWidget(host(controller));
     await tester.pump();
 
@@ -116,7 +120,7 @@ void main() {
   testWidgets('toolbar: list button, indent buttons, text style menu', (
     tester,
   ) async {
-    final controller = EditorController.fromPlainText('item');
+    final controller = PureEditorController.fromPlainText('item');
     await tester.pumpWidget(host(controller));
     await tester.pump();
     IconButton button(IconData icon) =>

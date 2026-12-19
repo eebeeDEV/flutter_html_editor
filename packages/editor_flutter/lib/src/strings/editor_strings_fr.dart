@@ -1,8 +1,8 @@
 import '../editor_strings.dart';
 
 /// The editor's texts in French.
-class FrenchEditorStrings extends EditorStrings {
-  const FrenchEditorStrings();
+class PureEditorStringsFr extends PureEditorStrings {
+  const PureEditorStringsFr();
 
   @override
   String get cancel => 'Annuler';

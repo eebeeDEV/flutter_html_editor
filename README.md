@@ -1,6 +1,9 @@
-# html_editor
+# PureEditor
 
-A rich-text / HTML editor for Flutter, built without third-party editor packages.
+A rich-text / HTML editor for Flutter, written in pure Dart: no
+third-party editor packages, no web view. Apps use `PureEditor`,
+`PureEditorController` and `PureEditorToolbar` (the package names,
+`editor_core` and `editor_flutter`, are still to be decided).
 
 ```
 packages/
@@ -31,7 +34,7 @@ Every change is an `Operation` (`InsertText`, `DeleteText`, `SplitBlock`,
 User commands on `Editor` build a `Transaction` (operations + selection
 before/after); `UndoHistory` stores transactions and groups fast typing per
 word. Blocks have stable ids, so positions are `(blockId, offset)`.
-`EditorView` renders each block with its own `RenderBox` over a
+`PureEditor` renders each block with its own `RenderBox` over a
 `TextPainter`, keeps one editor-wide selection, and talks to the platform IME
 through a single `DeltaTextInputClient`, exposing only the caret's paragraph
 to it.
@@ -44,7 +47,7 @@ to it.
    arrows (layout-aware up/down), Enter/Backspace/Delete, Cmd/Ctrl+Z/Y/A,
    IME deltas with composing underline
 3. ✅ Inline formatting: bold, italic, underline, strikethrough, code, links
-   (text is stored as runs with marks); shortcuts and `EditorToolbar`;
+   (text is stored as runs with marks); shortcuts and `PureEditorToolbar`;
    `parseHtml` (doubles as the sanitizer) and `serializeHtml`;
    `Editor.insertContent` for inserting formatted paragraphs
 4. ✅ Block types: headings 1–3, bulleted/numbered lists with nesting
@@ -103,7 +106,7 @@ to it.
    by its own grid render object, since Flutter's `Table` has no spans.
 10. ✅ Cell colours: `TableBlockCell.background` (0xRRGGBB), set for the
     caret's cell or the selected cells from the table menu's Cell colour
-    swatches (`Editor.setCellBackground`, `EditorToolbar.cellColors`).
+    swatches (`Editor.setCellBackground`, `PureEditorToolbar.cellColors`).
     Kept when cells are emptied, merged (the first cell's colour), split
     (the freed cells share it) and copied. HTML: `background-color` on
     `<td>`/`<th>`; in, also `bgcolor`, the `background` shorthand, class
@@ -134,13 +137,13 @@ to it.
     `Editor.replaceAllMatches`; in Flutter: `controller.find`
     (`FindController`) and `FindBar`.
 14. ✅ Read-only and placeholder: `controller.readOnly` (or
-    `EditorController(readOnly: true)`) keeps the document from being
+    `PureEditorController(readOnly: true)`) keeps the document from being
     changed by the user: no typing, paste, cut, undo, formatting, replace,
     or resizing of pictures and table columns, no caret and no phone
     keyboard. Selecting, copying, arrow keys and Find still work, a plain
     click or tap opens a link, and the toolbar greys out everything but
     Find. The app can still change the document through `editor`.
-    `EditorView(placeholder: 'Write…')` shows a grey hint while the
+    `PureEditor(placeholder: 'Write…')` shows a grey hint while the
     document is empty (`placeholderStyle` to restyle it).
 15. ✅ Table borders: each table has lines of a width (none, thin,
     medium, thick), a colour and rounded outer corners (none, 4, 8, 12 or
@@ -167,7 +170,7 @@ to it.
 18. ✅ Cell padding: each table has one padding for its cells, set from
     the table menu's Cell padding item (Default, None, 4, 8, 12 or 16px;
     `Editor.setTableCellPadding`, one undo step). Default is the editor's
-    own (`EditorStyles.tableCellPadding`) and writes nothing to the HTML;
+    own (`PureEditorStyles.tableCellPadding`) and writes nothing to the HTML;
     otherwise every cell gets `padding`. In, a cell's `padding` (its
     largest side, in px, pt, em, cm…) or the table's `cellpadding`.
 19. ✅ Vertical alignment: each cell's content sits at the top, middle
@@ -201,11 +204,11 @@ to it.
     Pictures (PNG, JPEG, GIF, WebP, recognised by their bytes) can be
     dropped onto the editor from outside the app, in a browser, on macOS
     and on Windows; they are embedded as `data:` URIs, or the app gives
-    their address with `EditorView.onImageDropped` (to upload them, say).
+    their address with `PureEditor.onImageDropped` (to upload them, say).
     `dropImages: false` turns it off; `maxDroppedImageBytes` limits size
     (10 MB). The image bar is now placed with
     `OverlayPortal.overlayChildLayoutBuilder` (its tooltips work again).
-24. ✅ Markdown in and out: `parseMarkdown` / `EditorController.fromMarkdown`
+24. ✅ Markdown in and out: `parseMarkdown` / `PureEditorController.fromMarkdown`
     read CommonMark with GitHub's tables, `~~strikethrough~~` and bare
     `https://` links (the Markdown becomes HTML, read by `parseHtml`, so
     HTML inside it is kept and made safe). `serializeMarkdown` /
@@ -217,12 +220,12 @@ to it.
     between HTML and Markdown, and Load takes either.
 25. ✅ Translatable texts: every text the editor shows (toolbar, menus,
     find bar, picture bar, link and image dialogs) comes from
-    `EditorStrings`, English by default; Dutch, French, German, Spanish
+    `PureEditorStrings`, English by default; Dutch, French, German, Spanish
     and Italian built in. Add
-    `EditorStrings.delegate` to the app's `localizationsDelegates` to
-    follow its locale, or put an `EditorStringsScope` with the app's own
-    class above the editor: extend `EnglishEditorStrings` to change a few
-    texts, or implement `EditorStrings` for a whole language (the compiler
+    `PureEditorStrings.delegate` to the app's `localizationsDelegates` to
+    follow its locale, or put an `PureEditorStringsScope` with the app's own
+    class above the editor: extend `PureEditorStringsEn` to change a few
+    texts, or implement `PureEditorStrings` for a whole language (the compiler
     lists what's missing). The demo has a language menu.
 
 ## Known gaps

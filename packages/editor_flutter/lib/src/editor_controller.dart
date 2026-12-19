@@ -7,38 +7,41 @@ import 'find_controller.dart';
 /// widgets (the editor view, a toolbar, an undo button) can listen to it.
 ///
 /// All commands live on [editor]; this class adds no editing logic.
-class EditorController extends ChangeNotifier {
-  EditorController({Document? document, this._readOnly = false})
+class PureEditorController extends ChangeNotifier {
+  PureEditorController({Document? document, this._readOnly = false})
     : editor = Editor(document: document) {
     editor.addListener(notifyListeners);
   }
 
-  factory EditorController.fromPlainText(String text) {
+  factory PureEditorController.fromPlainText(String text) {
     var next = 0;
-    return EditorController(
+    return PureEditorController(
       document: Document.fromPlainText(text, newId: () => 'p${next++}'),
     );
   }
 
   /// Parses (and sanitizes) [html]; see `parseHtml`.
-  factory EditorController.fromHtml(String html, {bool readOnly = false}) =>
-      EditorController(document: parseHtml(html), readOnly: readOnly);
+  factory PureEditorController.fromHtml(String html, {bool readOnly = false}) =>
+      PureEditorController(document: parseHtml(html), readOnly: readOnly);
 
   /// Reads [markdown] (CommonMark with GitHub's tables); see
   /// `parseMarkdown`.
-  factory EditorController.fromMarkdown(
+  factory PureEditorController.fromMarkdown(
     String markdown, {
     bool readOnly = false,
-  }) => EditorController(document: parseMarkdown(markdown), readOnly: readOnly);
+  }) => PureEditorController(
+    document: parseMarkdown(markdown),
+    readOnly: readOnly,
+  );
 
   final Editor editor;
 
   /// Whether the user can change the document. Read-only, the editor
   /// still shows it with its formatting; text can be selected, copied and
   /// searched, and a plain click or tap opens a link (through
-  /// `EditorView.onLinkTap`). Typing, pasting, cutting, undo, formatting,
+  /// `PureEditor.onLinkTap`). Typing, pasting, cutting, undo, formatting,
   /// replace and resizing pictures or table columns are off, no caret is
-  /// drawn, and phones show no keyboard. An [EditorToolbar] greys out its
+  /// drawn, and phones show no keyboard. An [PureEditorToolbar] greys out its
   /// formatting buttons.
   ///
   /// It only guards the user's input: the app can still change the

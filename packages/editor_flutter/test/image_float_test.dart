@@ -10,7 +10,7 @@ const _long =
     'block starts under it, as in a newspaper or a printed book.';
 
 void main() {
-  late EditorController controller;
+  late PureEditorController controller;
 
   /// Two short lines, a 200 px wide picture (shown as its fallback box: no network in
   /// tests), aligned [align], then a long paragraph, a short one and
@@ -21,7 +21,7 @@ void main() {
     bool caption = false,
     List<Block> after = const [],
   }) async {
-    controller = EditorController(
+    controller = PureEditorController(
       document: Document([
         // Room above the picture for its bar.
         ParagraphBlock(id: 'a', text: 'Intro.'),
@@ -50,7 +50,7 @@ void main() {
         home: Scaffold(
           body: SizedBox(
             width: 600,
-            child: EditorView(
+            child: PureEditor(
               // A new one each time, without an earlier one's clicks.
               key: UniqueKey(),
               controller: controller,

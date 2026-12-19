@@ -11,10 +11,10 @@ TableBlockCell cell(String id) => TableBlockCell(
 );
 
 void main() {
-  late EditorController controller;
+  late PureEditorController controller;
 
   Future<void> pumpEditor(WidgetTester tester, {bool readOnly = false}) async {
-    controller = EditorController(
+    controller = PureEditorController(
       readOnly: readOnly,
       document: Document([
         ParagraphBlock(id: 'x', text: 'before'),
@@ -33,7 +33,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: EditorView(controller: controller, autofocus: true),
+          body: PureEditor(controller: controller, autofocus: true),
         ),
       ),
     );

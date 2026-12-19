@@ -15,7 +15,7 @@ TableBlockCell cell(String id) =>
     TableBlockCell(id: 'cell-$id', blocks: [p(id, id)]);
 
 void main() {
-  late EditorController controller;
+  late PureEditorController controller;
   late FocusNode focus;
 
   /// "before" / table t (a1 a2 / b1 b2) / "after".
@@ -24,7 +24,7 @@ void main() {
     bool toolbar = false,
     List<Block>? blocks,
   }) async {
-    controller = EditorController(
+    controller = PureEditorController(
       document: Document(
         blocks ??
             [
@@ -48,9 +48,12 @@ void main() {
           body: Column(
             children: [
               if (toolbar)
-                EditorToolbar(controller: controller, editorFocusNode: focus),
+                PureEditorToolbar(
+                  controller: controller,
+                  editorFocusNode: focus,
+                ),
               Expanded(
-                child: EditorView(
+                child: PureEditor(
                   controller: controller,
                   focusNode: focus,
                   autofocus: true,
@@ -495,7 +498,7 @@ void main() {
       expect(controller.selection, caret('t', 1));
       controller.editor.setTableColumnWidths('t', [3000, 1000]);
       await tester.pump();
-      final page = tester.getSize(find.byType(EditorView)).width;
+      final page = tester.getSize(find.byType(PureEditor)).width;
       expect(tableRect(tester).width, lessThanOrEqualTo(page));
       expect(
         boxOf(tester, 'a1').width / boxOf(tester, 'a2').width,

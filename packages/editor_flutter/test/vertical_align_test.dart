@@ -26,10 +26,10 @@ TableBlock table({CellVerticalAlign align = CellVerticalAlign.top}) =>
     );
 
 void main() {
-  late EditorController controller;
+  late PureEditorController controller;
 
   Future<void> pumpEditor(WidgetTester tester, TableBlock t) async {
-    controller = EditorController(
+    controller = PureEditorController(
       document: Document([ParagraphBlock(id: 'x', text: 'before'), t]),
     );
     addTearDown(controller.dispose);
@@ -40,13 +40,13 @@ void main() {
         home: Scaffold(
           body: Column(
             children: [
-              EditorToolbar(
+              PureEditorToolbar(
                 controller: controller,
                 editorFocusNode: focus,
                 collapsible: false,
               ),
               Expanded(
-                child: EditorView(
+                child: PureEditor(
                   controller: controller,
                   focusNode: focus,
                   autofocus: true,

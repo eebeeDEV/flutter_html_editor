@@ -4,7 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// An app that changes one English text.
-class _Ours extends EnglishEditorStrings {
+class _Ours extends PureEditorStringsEn {
   const _Ours();
 
   @override
@@ -15,25 +15,25 @@ class _Ours extends EnglishEditorStrings {
 }
 
 Widget _app(
-  EditorController controller, {
+  PureEditorController controller, {
   Locale? locale,
   Widget Function(Widget child)? wrap,
 }) {
   final page = Scaffold(
     body: Column(
       children: [
-        EditorToolbar(controller: controller),
-        Expanded(child: EditorView(controller: controller)),
+        PureEditorToolbar(controller: controller),
+        Expanded(child: PureEditor(controller: controller)),
       ],
     ),
   );
   return MaterialApp(
     locale: locale,
     supportedLocales: [
-      for (final code in EditorStrings.builtIn.keys) Locale(code),
+      for (final code in PureEditorStrings.builtIn.keys) Locale(code),
     ],
     localizationsDelegates: const [
-      EditorStrings.delegate,
+      PureEditorStrings.delegate,
       GlobalMaterialLocalizations.delegate,
       GlobalWidgetsLocalizations.delegate,
       GlobalCupertinoLocalizations.delegate,
@@ -46,12 +46,13 @@ void main() {
   test('every built-in language has every text, translated', () {
     // The compiler checks that each class has them all; here, that none
     // is empty, the numbers show, and it isn't still English by mistake.
-    const en = EnglishEditorStrings();
+    const en = PureEditorStringsEn();
     expect(
-      EditorStrings.builtIn.keys,
+      PureEditorStrings.builtIn.keys,
       containsAll(['en', 'nl', 'fr', 'de', 'es', 'it']),
     );
-    for (final MapEntry(key: code, value: s) in EditorStrings.builtIn.entries) {
+    for (final MapEntry(key: code, value: s)
+        in PureEditorStrings.builtIn.entries) {
       final texts = [
         s.bold,
         s.insertTable,
@@ -77,8 +78,9 @@ void main() {
   });
 
   testWidgets('each built-in language reaches the toolbar', (tester) async {
-    for (final MapEntry(key: code, value: s) in EditorStrings.builtIn.entries) {
-      final controller = EditorController.fromPlainText('x');
+    for (final MapEntry(key: code, value: s)
+        in PureEditorStrings.builtIn.entries) {
+      final controller = PureEditorController.fromPlainText('x');
       await tester.pumpWidget(_app(controller, locale: Locale(code)));
       await tester.pumpAndSettle();
       expect(find.byTooltip(s.insertTable), findsOneWidget, reason: code);
@@ -88,11 +90,11 @@ void main() {
   });
 
   testWidgets('English without any setup', (tester) async {
-    final controller = EditorController.fromPlainText('Hello');
+    final controller = PureEditorController.fromPlainText('Hello');
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: EditorToolbar(controller: controller)),
+        home: Scaffold(body: PureEditorToolbar(controller: controller)),
       ),
     );
     expect(find.byTooltip('Insert table'), findsOneWidget);
@@ -100,7 +102,7 @@ void main() {
   });
 
   testWidgets('Dutch from the app locale, dialogs too', (tester) async {
-    final controller = EditorController.fromPlainText('Hallo');
+    final controller = PureEditorController.fromPlainText('Hallo');
     addTearDown(controller.dispose);
     await tester.pumpWidget(_app(controller, locale: const Locale('nl')));
     await tester.pumpAndSettle();
@@ -136,19 +138,19 @@ void main() {
   testWidgets('a locale the editor lacks falls back to English', (
     tester,
   ) async {
-    final controller = EditorController.fromPlainText('Olá');
+    final controller = PureEditorController.fromPlainText('Olá');
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       MaterialApp(
         locale: const Locale('pt'),
         supportedLocales: const [Locale('pt')],
         localizationsDelegates: const [
-          EditorStrings.delegate,
+          PureEditorStrings.delegate,
           GlobalMaterialLocalizations.delegate,
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
-        home: Scaffold(body: EditorToolbar(controller: controller)),
+        home: Scaffold(body: PureEditorToolbar(controller: controller)),
       ),
     );
     await tester.pumpAndSettle();
@@ -158,14 +160,14 @@ void main() {
   testWidgets('an app\'s own texts through the scope, dialogs too', (
     tester,
   ) async {
-    final controller = EditorController.fromPlainText('Hello');
+    final controller = PureEditorController.fromPlainText('Hello');
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       _app(
         controller,
         locale: const Locale('nl'),
         wrap: (child) =>
-            EditorStringsScope(strings: const _Ours(), child: child),
+            PureEditorStringsScope(strings: const _Ours(), child: child),
       ),
     );
     await tester.pumpAndSettle();

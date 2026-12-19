@@ -19,18 +19,18 @@ typedef PickedImage = ({String src, String name});
 /// becomes `https://example.com/a.png`.
 Future<void> showImageDialog(
   BuildContext context,
-  EditorController controller, {
+  PureEditorController controller, {
   FocusNode? refocus,
   Future<PickedImage?> Function()? pickImage,
-  EditorImageProvider imageProvider = defaultEditorImageProvider,
+  PureEditorImageProvider imageProvider = defaultPureEditorImageProvider,
 }) async {
   final editor = controller.editor;
   final current = editor.selectedImage;
   // The dialog opens above the app: it gets the texts of where it opens.
-  final strings = EditorStrings.of(context);
+  final strings = PureEditorStrings.of(context);
   final result = await showDialog<({String src, String alt})>(
     context: context,
-    builder: (context) => EditorStringsScope(
+    builder: (context) => PureEditorStringsScope(
       strings: strings,
       child: _ImageDialog(
         initial: current,
@@ -58,7 +58,7 @@ class _ImageDialog extends StatefulWidget {
 
   final ImageBlock? initial;
   final Future<PickedImage?> Function()? pickImage;
-  final EditorImageProvider imageProvider;
+  final PureEditorImageProvider imageProvider;
 
   @override
   State<_ImageDialog> createState() => _ImageDialogState();
@@ -113,7 +113,7 @@ class _ImageDialogState extends State<_ImageDialog> {
     final src = sanitizeImageSrc(picked.src);
     setState(() {
       if (src == null) {
-        _error = EditorStrings.of(context).unsupportedImageFile;
+        _error = PureEditorStrings.of(context).unsupportedImageFile;
         return;
       }
       _picked = (src: src, name: picked.name);
@@ -133,8 +133,8 @@ class _ImageDialogState extends State<_ImageDialog> {
     if (src == null) {
       setState(
         () => _error = _address.text.trim().isEmpty
-            ? EditorStrings.of(context).enterImageAddress
-            : EditorStrings.of(context).imageAddressNotAllowed,
+            ? PureEditorStrings.of(context).enterImageAddress
+            : PureEditorStrings.of(context).imageAddressNotAllowed,
       );
       return;
     }
@@ -148,7 +148,7 @@ class _ImageDialogState extends State<_ImageDialog> {
         ? null
         : widget.imageProvider(_previewSrc!);
     final colors = Theme.of(context).colorScheme;
-    final strings = EditorStrings.of(context);
+    final strings = PureEditorStrings.of(context);
     return EditorDialog(
       title: widget.initial == null ? strings.insertImage : strings.editImage,
       width: 420,

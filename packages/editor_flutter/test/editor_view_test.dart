@@ -6,13 +6,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Widget host(EditorController controller) => Directionality(
+Widget host(PureEditorController controller) => Directionality(
   textDirection: TextDirection.ltr,
   child: MediaQuery(
     data: const MediaQueryData(),
     child: DefaultTextStyle(
       style: const TextStyle(fontSize: 16, color: Color(0xFF000000)),
-      child: EditorView(controller: controller, autofocus: true),
+      child: PureEditor(controller: controller, autofocus: true),
     ),
   ),
 );
@@ -20,7 +20,7 @@ Widget host(EditorController controller) => Directionality(
 void main() {
   formattingTests();
   testWidgets('renders one render object per paragraph', (tester) async {
-    final controller = EditorController.fromPlainText('one\ntwo\nthree');
+    final controller = PureEditorController.fromPlainText('one\ntwo\nthree');
     await tester.pumpWidget(host(controller));
     expect(find.byType(ParagraphBlockView), findsNWidgets(3));
   });
@@ -28,7 +28,7 @@ void main() {
   testWidgets('keyboard: Enter splits, Backspace merges, arrows move', (
     tester,
   ) async {
-    final controller = EditorController.fromPlainText('abcd');
+    final controller = PureEditorController.fromPlainText('abcd');
     await tester.pumpWidget(host(controller));
     await tester.pump();
 
@@ -52,7 +52,7 @@ void main() {
   });
 
   testWidgets('arrow down/up move between paragraphs', (tester) async {
-    final controller = EditorController.fromPlainText('first\nsecond');
+    final controller = PureEditorController.fromPlainText('first\nsecond');
     await tester.pumpWidget(host(controller));
     await tester.pump();
 
@@ -67,7 +67,7 @@ void main() {
   });
 
   testWidgets('tapping a paragraph places the caret there', (tester) async {
-    final controller = EditorController.fromPlainText('first\nsecond');
+    final controller = PureEditorController.fromPlainText('first\nsecond');
     await tester.pumpWidget(host(controller));
 
     final second = find.byType(ParagraphBlockView).at(1);
@@ -81,7 +81,7 @@ void main() {
 
   group('IME deltas', () {
     testWidgets('typing inserts into the caret block', (tester) async {
-      final controller = EditorController.fromPlainText('ab\ncd');
+      final controller = PureEditorController.fromPlainText('ab\ncd');
       await tester.pumpWidget(host(controller));
       await tester.pump();
       controller.editor.setSelection(
@@ -107,7 +107,7 @@ void main() {
     testWidgets('typing "hello" into an empty paragraph (regression)', (
       tester,
     ) async {
-      final controller = EditorController.fromPlainText('');
+      final controller = PureEditorController.fromPlainText('');
       await tester.pumpWidget(host(controller));
       await tester.pump();
 
@@ -133,7 +133,7 @@ void main() {
     testWidgets('typing at the end of a paragraph keeps the caret after it', (
       tester,
     ) async {
-      final controller = EditorController.fromPlainText('ab');
+      final controller = PureEditorController.fromPlainText('ab');
       await tester.pumpWidget(host(controller));
       await tester.pump();
       controller.editor.setSelection(
@@ -156,7 +156,7 @@ void main() {
     });
 
     testWidgets('soft-keyboard newline splits the paragraph', (tester) async {
-      final controller = EditorController.fromPlainText('abcd');
+      final controller = PureEditorController.fromPlainText('abcd');
       await tester.pumpWidget(host(controller));
       await tester.pump();
       controller.editor.setSelection(
@@ -177,7 +177,7 @@ void main() {
     });
 
     testWidgets('composition is underlined, then committed', (tester) async {
-      final controller = EditorController.fromPlainText('');
+      final controller = PureEditorController.fromPlainText('');
       await tester.pumpWidget(host(controller));
       await tester.pump();
 
@@ -219,7 +219,7 @@ void formattingTests() {
     testWidgets('Ctrl+B bolds the selection and renders it bold', (
       tester,
     ) async {
-      final controller = EditorController.fromPlainText('hello world');
+      final controller = PureEditorController.fromPlainText('hello world');
       await tester.pumpWidget(host(controller));
       await tester.pump();
       controller.editor.setSelection(
@@ -245,12 +245,12 @@ void formattingTests() {
     });
 
     testWidgets('Ctrl+K calls onLinkRequested', (tester) async {
-      final controller = EditorController.fromPlainText('x');
+      final controller = PureEditorController.fromPlainText('x');
       var requested = 0;
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
-          child: EditorView(
+          child: PureEditor(
             controller: controller,
             autofocus: true,
             onLinkRequested: () => requested++,
@@ -265,10 +265,10 @@ void formattingTests() {
     });
 
     testWidgets('toolbar toggles marks and shows active state', (tester) async {
-      final controller = EditorController.fromHtml('<p>ab<em>cd</em></p>');
+      final controller = PureEditorController.fromHtml('<p>ab<em>cd</em></p>');
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: EditorToolbar(controller: controller)),
+          home: Scaffold(body: PureEditorToolbar(controller: controller)),
         ),
       );
       IconButton button(IconData icon) =>
@@ -308,7 +308,7 @@ Future<void> sendDelta(
   TextRange composing = TextRange.empty,
 }) async {
   // On phones the editor puts an invisible character before the text it
-  // gives the IME (see EditorView); offsets count it.
+  // gives the IME (see PureEditor); offsets count it.
   final phone =
       defaultTargetPlatform == TargetPlatform.android ||
       defaultTargetPlatform == TargetPlatform.iOS;
