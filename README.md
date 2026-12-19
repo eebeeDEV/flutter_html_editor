@@ -215,6 +215,15 @@ to it.
     with `keepHtml: true` written as HTML inside the Markdown, which
     reads back to the same document. The demo's code panel switches
     between HTML and Markdown, and Load takes either.
+25. ✅ Translatable texts: every text the editor shows (toolbar, menus,
+    find bar, picture bar, link and image dialogs) comes from
+    `EditorStrings`, English by default; Dutch, French, German, Spanish
+    and Italian built in. Add
+    `EditorStrings.delegate` to the app's `localizationsDelegates` to
+    follow its locale, or put an `EditorStringsScope` with the app's own
+    class above the editor: extend `EnglishEditorStrings` to change a few
+    texts, or implement `EditorStrings` for a whole language (the compiler
+    lists what's missing). The demo has a language menu.
 
 ## Known gaps
 
@@ -270,6 +279,9 @@ to it.
   has neither). Without `keepHtml`, a table always gets the first row as
   its header (Markdown tables need one), and a cell's lines and pictures
   join into one line.
+- Translations: right-to-left languages (Arabic, Hebrew) are untested,
+  and the keyboard shortcuts in tooltips are named as on an English
+  keyboard (Shift, Tab, Enter, Esc).
 - Embedded images are stored in the HTML as base64, so large pictures make
   large documents; apps can upload files and insert URLs instead.
 - On the web, pictures from servers without CORS headers are shown with a

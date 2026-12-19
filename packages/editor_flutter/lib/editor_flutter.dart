@@ -12,6 +12,7 @@ export 'src/clipboard/rich_clipboard.dart'
 export 'src/drop/file_drop.dart'
     show DroppedFile, debugSimulateFileDrop, imageTypeOf;
 export 'src/editor_controller.dart';
+export 'src/editor_strings.dart';
 export 'src/editor_styles.dart';
 export 'src/editor_toolbar.dart';
 export 'src/editor_view.dart';

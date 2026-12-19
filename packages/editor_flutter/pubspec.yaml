@@ -18,6 +18,9 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  # Flutter's own Dutch texts (Cut, Copy, ...) for the translation tests.
+  flutter_localizations:
+    sdk: flutter
   flutter_lints: ^6.0.0
 
 # Native code for RichClipboard (HTML on the clipboard) and for files

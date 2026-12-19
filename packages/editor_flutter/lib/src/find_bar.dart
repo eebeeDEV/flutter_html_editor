@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'editor_strings.dart';
 import 'find_controller.dart';
 
 /// The find and replace bar: a search field with the match count, match
@@ -120,7 +121,7 @@ class _FindBarState extends State<FindBar> {
   void _replaceAll() {
     final count = _find.replaceAll(_replacement.text);
     setState(() {
-      _notice = count == 1 ? 'Replaced 1' : 'Replaced $count';
+      _notice = EditorStrings.of(context).replaced(count);
       _noticeDocument = _find.editor.document;
     });
   }
@@ -150,6 +151,7 @@ class _FindBarState extends State<FindBar> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final strings = EditorStrings.of(context);
     final count = _find.matches.length;
     final current = _find.currentIndex;
     final hasQuery = _find.query.isNotEmpty;
@@ -161,10 +163,10 @@ class _FindBarState extends State<FindBar> {
         (!hasQuery
             ? ''
             : count == 0
-            ? 'No results'
+            ? strings.noResults
             : current == null
             ? '$count'
-            : '${current + 1} of $count');
+            : strings.matchPosition(current + 1, count));
     const dense = InputDecoration(
       isDense: true,
       border: OutlineInputBorder(),
@@ -250,14 +252,14 @@ class _FindBarState extends State<FindBar> {
         else
           button(
             _find.showReplace ? Icons.expand_more : Icons.chevron_right,
-            _find.showReplace ? 'Hide replace' : 'Replace',
+            _find.showReplace ? strings.hideReplace : strings.showReplace,
             () => _find.showReplace = !_find.showReplace,
             const ValueKey('find-toggle-replace'),
           ),
         field(
           _query,
           _queryFocus,
-          'Find',
+          strings.findHint,
           const ValueKey('find-field'),
           replace: false,
           suffix: Padding(
@@ -280,7 +282,7 @@ class _FindBarState extends State<FindBar> {
                   ),
                 toggle(
                   'Aa',
-                  'Match case',
+                  strings.matchCase,
                   _find.matchCase,
                   (v) => _find.matchCase = v,
                   const ValueKey('find-match-case'),
@@ -288,7 +290,7 @@ class _FindBarState extends State<FindBar> {
                 const SizedBox(width: 2),
                 toggle(
                   'ab',
-                  'Whole word',
+                  strings.wholeWord,
                   _find.wholeWord,
                   (v) => _find.wholeWord = v,
                   const ValueKey('find-whole-word'),
@@ -303,19 +305,19 @@ class _FindBarState extends State<FindBar> {
         ),
         button(
           Icons.keyboard_arrow_up,
-          'Previous (Shift+Enter)',
+          '${strings.previousMatch} (Shift+Enter)',
           count == 0 ? null : _find.previous,
           const ValueKey('find-previous'),
         ),
         button(
           Icons.keyboard_arrow_down,
-          'Next (Enter)',
+          '${strings.nextMatch} (Enter)',
           count == 0 ? null : _find.next,
           const ValueKey('find-next'),
         ),
         button(
           Icons.close,
-          'Close (Esc)',
+          '${strings.close} (Esc)',
           _close,
           const ValueKey('find-close'),
         ),
@@ -340,7 +342,7 @@ class _FindBarState extends State<FindBar> {
                     field(
                       _replacement,
                       _replaceFocus,
-                      'Replace',
+                      strings.replaceHint,
                       const ValueKey('replace-field'),
                       replace: true,
                     ),
@@ -348,12 +350,12 @@ class _FindBarState extends State<FindBar> {
                     TextButton(
                       key: const ValueKey('replace-one'),
                       onPressed: count == 0 ? null : _replaceOne,
-                      child: const Text('Replace'),
+                      child: Text(strings.replaceOne),
                     ),
                     TextButton(
                       key: const ValueKey('replace-all'),
                       onPressed: count == 0 ? null : _replaceAll,
-                      child: const Text('All'),
+                      child: Text(strings.replaceAll),
                     ),
                   ],
                 ),

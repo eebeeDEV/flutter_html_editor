@@ -4,20 +4,45 @@ import 'package:editor_flutter/editor_flutter.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'sample_image.dart';
 
 void main() => runApp(const ExampleApp());
 
+/// The demo's language, switched in the app bar: the editor's texts
+/// follow it; the demo's own buttons stay English.
+final _locale = ValueNotifier(const Locale('en'));
+
+const _languages = [
+  ('en', 'English'),
+  ('nl', 'Nederlands'),
+  ('fr', 'Français'),
+  ('de', 'Deutsch'),
+  ('es', 'Español'),
+  ('it', 'Italiano'),
+];
+
 class ExampleApp extends StatelessWidget {
   const ExampleApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'Editor demo',
-    theme: ThemeData(colorSchemeSeed: Colors.indigo),
-    home: const EditorPage(),
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: _locale,
+    builder: (context, locale, _) => MaterialApp(
+      title: 'Editor demo',
+      theme: ThemeData(colorSchemeSeed: Colors.indigo),
+      locale: locale,
+      supportedLocales: [for (final (code, _) in _languages) Locale(code)],
+      localizationsDelegates: const [
+        EditorStrings.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      home: const EditorPage(),
+    ),
   );
 }
 
@@ -259,6 +284,30 @@ class _EditorPageState extends State<EditorPage> {
           onPressed: _load,
           icon: const Icon(Icons.upload),
           label: Text('Load $_format'),
+        ),
+        PopupMenuButton<String>(
+          key: const ValueKey('language-menu'),
+          tooltip: 'Editor language',
+          initialValue: _locale.value.languageCode,
+          onSelected: (code) => _locale.value = Locale(code),
+          itemBuilder: (context) => [
+            for (final (code, name) in _languages)
+              PopupMenuItem(value: code, child: Text(name)),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.translate, size: 18),
+                const SizedBox(width: 4),
+                Text(
+                  _locale.value.languageCode.toUpperCase(),
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
         ),
         IconButton(
           key: const ValueKey('read-only-toggle'),
