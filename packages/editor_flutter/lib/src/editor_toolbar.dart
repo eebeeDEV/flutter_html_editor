@@ -6,12 +6,16 @@ import 'package:flutter/services.dart';
 import 'editor_controller.dart';
 import 'editor_dialog.dart';
 import 'editor_strings.dart';
+import 'editor_toolbar_items.dart';
 import 'image_dialog.dart';
 
 /// Formatting toolbar: undo/redo, block type, font and size, bold, italic,
 /// underline, strikethrough, code, text colour and highlight, lists,
 /// quote, indent, alignment, link, image, table and clear formatting.
 /// Buttons light up for the formatting at the caret or selection.
+///
+/// Which tools show, and in what order, is set by [items], which can also
+/// hold buttons and widgets of the app's own; [icons] changes the icons.
 ///
 /// Buttons never take keyboard focus, so the editor keeps its caret and
 /// selection while you click them.
@@ -35,6 +39,8 @@ class PureEditorToolbar extends StatefulWidget {
     this.onImageRequested,
     this.collapsible,
     this.initiallyCollapsed = false,
+    this.items = defaultItems,
+    this.icons = const PureEditorToolbarIcons(),
   }) : fontFamilies = fontFamilies ?? (kIsWeb ? const [] : systemFontFamilies);
 
   /// Common fonts installed on desktops. Offered by default except on the
@@ -49,6 +55,39 @@ class PureEditorToolbar extends StatefulWidget {
     'Times New Roman',
     'Trebuchet MS',
     'Verdana',
+  ];
+
+  /// Every built-in tool, in groups.
+  static const defaultItems = <PureEditorToolbarItem>[
+    PureEditorTool.undo,
+    PureEditorTool.redo,
+    PureEditorTool.separator,
+    PureEditorTool.blockType,
+    PureEditorTool.fontFamily,
+    PureEditorTool.fontSize,
+    PureEditorTool.separator,
+    PureEditorTool.bold,
+    PureEditorTool.italic,
+    PureEditorTool.underline,
+    PureEditorTool.strikethrough,
+    PureEditorTool.inlineCode,
+    PureEditorTool.textColor,
+    PureEditorTool.highlight,
+    PureEditorTool.separator,
+    PureEditorTool.bulletList,
+    PureEditorTool.numberedList,
+    PureEditorTool.checklist,
+    PureEditorTool.quote,
+    PureEditorTool.outdent,
+    PureEditorTool.indent,
+    PureEditorTool.alignment,
+    PureEditorTool.separator,
+    PureEditorTool.link,
+    PureEditorTool.image,
+    PureEditorTool.table,
+    PureEditorTool.horizontalLine,
+    PureEditorTool.clearFormatting,
+    PureEditorTool.find,
   ];
 
   /// Sizes (px) offered in the size picker.
@@ -138,6 +177,14 @@ class PureEditorToolbar extends StatefulWidget {
   /// Starts collapsed (when [collapsible]).
   final bool initiallyCollapsed;
 
+  /// What the toolbar shows, in order: built-in tools ([PureEditorTool],
+  /// separators included) and the app's own [PureEditorToolbarButton]s
+  /// and [PureEditorToolbarWidget]s. Defaults to [defaultItems].
+  final List<PureEditorToolbarItem> items;
+
+  /// The toolbar's icons.
+  final PureEditorToolbarIcons icons;
+
   @override
   State<PureEditorToolbar> createState() => _PureEditorToolbarState();
 }
@@ -224,7 +271,7 @@ class _PureEditorToolbarState extends State<PureEditorToolbar>
                   maintainState: true,
                   child: _ToolbarButton(
                     key: const ValueKey('toolbar-hide-keyboard'),
-                    icon: Icons.keyboard_hide_outlined,
+                    icon: widget.icons.hideKeyboard,
                     tooltip: strings.hideKeyboard,
                     onPressed: _hideKeyboard,
                   ),
@@ -232,7 +279,9 @@ class _PureEditorToolbarState extends State<PureEditorToolbar>
               if (collapsible)
                 _ToolbarButton(
                   key: const ValueKey('toolbar-collapse'),
-                  icon: _collapsed ? Icons.expand_more : Icons.expand_less,
+                  icon: _collapsed
+                      ? widget.icons.expandToolbar
+                      : widget.icons.collapseToolbar,
                   tooltip: _collapsed
                       ? strings.showAllTools
                       : strings.collapseToolbar,
@@ -249,187 +298,9 @@ class _PureEditorToolbarState extends State<PureEditorToolbar>
     child: ListenableBuilder(
       listenable: Listenable.merge([controller, controller.find]),
       builder: (context, _) {
-        final editor = controller.editor;
-        final strings = PureEditorStrings.of(context);
-        Widget mark(IconData icon, String label, String keys, Mark m) =>
-            _ToolbarButton(
-              icon: icon,
-              tooltip: '$label (${_shortcut(keys)})',
-              active: editor.isMarkActive(m.type),
-              onPressed: () => editor.toggleMark(m),
-            );
-        Widget block(IconData icon, String label, String keys, BlockType t) =>
-            _ToolbarButton(
-              icon: icon,
-              tooltip: '$label (${_shortcut(keys)})',
-              active: editor.isBlockTypeActive(t),
-              onPressed: () => editor.setBlockType(t),
-            );
-        final inList = editor.selectedBlocks.any((b) => b.type.isList);
-        final children = <Widget>[
-          _ToolbarButton(
-            icon: Icons.undo,
-            tooltip: '${strings.undo} (${_shortcut('Z')})',
-            onPressed: editor.canUndo ? editor.undo : null,
-          ),
-          _ToolbarButton(
-            icon: Icons.redo,
-            tooltip: '${strings.redo} (${_shortcut('Shift+Z')})',
-            onPressed: editor.canRedo ? editor.redo : null,
-          ),
-          const _Separator(),
-          _BlockTypeMenu(
-            controller: controller,
-            editorFocusNode: editorFocusNode,
-          ),
-          if (fontFamilies.isNotEmpty)
-            _MarkValueMenu(
-              controller: controller,
-              editorFocusNode: editorFocusNode,
-              type: MarkType.fontFamily,
-              tooltip: strings.font,
-              width: 140,
-              options: [for (final f in fontFamilies) Mark.fontFamily(f)],
-              label: (mark) => mark.fontFamily!,
-              itemStyle: (mark) => TextStyle(fontFamily: mark.fontFamily),
-            ),
-          if (fontSizes.isNotEmpty)
-            _MarkValueMenu(
-              controller: controller,
-              editorFocusNode: editorFocusNode,
-              type: MarkType.fontSize,
-              tooltip: strings.fontSize,
-              width: 118,
-              options: [for (final px in fontSizes) Mark.fontSize(px)],
-              label: (mark) => formatCssPx(mark.fontSize!).replaceAll('px', ''),
-            ),
-          const _Separator(),
-          mark(Icons.format_bold, strings.bold, 'B', Mark.bold),
-          mark(Icons.format_italic, strings.italic, 'I', Mark.italic),
-          mark(Icons.format_underlined, strings.underline, 'U', Mark.underline),
-          mark(
-            Icons.format_strikethrough,
-            strings.strikethrough,
-            'Shift+X',
-            Mark.strikethrough,
-          ),
-          mark(Icons.code, strings.inlineCode, 'E', Mark.code),
-          if (textColors.isNotEmpty)
-            _ColorMenu(
-              key: const ValueKey('toolbar-text-color'),
-              controller: controller,
-              editorFocusNode: editorFocusNode,
-              type: MarkType.textColor,
-              colors: textColors,
-            ),
-          if (highlightColors.isNotEmpty)
-            _ColorMenu(
-              key: const ValueKey('toolbar-highlight'),
-              controller: controller,
-              editorFocusNode: editorFocusNode,
-              type: MarkType.highlight,
-              colors: highlightColors,
-            ),
-          const _Separator(),
-          block(
-            Icons.format_list_bulleted,
-            strings.bulletedList,
-            'Shift+8',
-            BlockType.bulletList,
-          ),
-          block(
-            Icons.format_list_numbered,
-            strings.numberedList,
-            'Shift+7',
-            BlockType.numberedList,
-          ),
-          _ToolbarButton(
-            key: const ValueKey('toolbar-checklist'),
-            icon: Icons.checklist,
-            tooltip: strings.checklist,
-            active: editor.isBlockTypeActive(BlockType.checkList),
-            onPressed: () => editor.setBlockType(BlockType.checkList),
-          ),
-          block(Icons.format_quote, strings.quote, 'Shift+9', BlockType.quote),
-          _ToolbarButton(
-            icon: Icons.format_indent_decrease,
-            tooltip: '${strings.decreaseIndent} (Shift+Tab)',
-            onPressed: inList ? editor.outdent : null,
-          ),
-          _ToolbarButton(
-            icon: Icons.format_indent_increase,
-            tooltip: '${strings.increaseIndent} (Tab)',
-            onPressed: inList ? editor.indent : null,
-          ),
-          _AlignmentMenu(
-            controller: controller,
-            editorFocusNode: editorFocusNode,
-          ),
-          const _Separator(),
-          _ToolbarButton(
-            icon: Icons.link,
-            tooltip: '${strings.link} (${_shortcut('K')})',
-            active: editor.isMarkActive(MarkType.link),
-            onPressed: () =>
-                showLinkDialog(context, controller, refocus: editorFocusNode),
-          ),
-          _ToolbarButton(
-            icon: Icons.image_outlined,
-            tooltip: editor.selectedImage == null
-                ? strings.insertImage
-                : strings.editImage,
-            active: editor.selectedImage != null,
-            onPressed:
-                onImageRequested ??
-                () => showImageDialog(
-                  context,
-                  controller,
-                  refocus: editorFocusNode,
-                ),
-          ),
-          _TableMenu(
-            controller: controller,
-            editorFocusNode: editorFocusNode,
-            cellColors: widget.cellColors,
-            borderColors: widget.borderColors,
-          ),
-          _ToolbarButton(
-            key: const ValueKey('toolbar-divider'),
-            icon: Icons.horizontal_rule,
-            tooltip: strings.horizontalLine,
-            onPressed: editor.insertDivider,
-          ),
-          _ToolbarButton(
-            icon: Icons.format_clear,
-            tooltip: '${strings.clearFormatting} (${_shortcut(r'\')})',
-            onPressed: editor.clearFormatting,
-          ),
-          _ToolbarButton(
-            key: const ValueKey('toolbar-find'),
-            icon: Icons.search,
-            tooltip: controller.readOnly
-                ? '${strings.find} (${_shortcut('F')})'
-                : '${strings.findAndReplace} (${_shortcut('F')})',
-            active: controller.find.isOpen,
-            onPressed: () => controller.find.isOpen
-                ? controller.find.close()
-                : controller.find.open(),
-          ),
+        final children = [
+          for (final (child, keep) in _items(context)) _greyedOut(child, keep),
         ];
-        if (controller.readOnly) {
-          // Read-only: everything that edits is greyed out and takes no
-          // clicks; Find stays.
-          for (var i = 0; i < children.length; i++) {
-            final child = children[i];
-            if (child is _Separator ||
-                child.key == const ValueKey('toolbar-find')) {
-              continue;
-            }
-            children[i] = IgnorePointer(
-              child: Opacity(opacity: 0.38, child: child),
-            );
-          }
-        }
         if (_collapsed) {
           return SingleChildScrollView(
             key: const ValueKey('toolbar-row'),
@@ -445,6 +316,254 @@ class _PureEditorToolbarState extends State<PureEditorToolbar>
       },
     ),
   );
+
+  /// A tool that edits, greyed out and taking no clicks while read-only;
+  /// [keep] keeps it usable.
+  Widget _greyedOut(Widget child, bool keep) {
+    if (!controller.readOnly || keep || child is _Separator) return child;
+    return IgnorePointer(child: Opacity(opacity: 0.38, child: child));
+  }
+
+  /// The widgets for [PureEditorToolbar.items], each with whether it stays
+  /// usable read-only; hidden tools and extra separators left out.
+  List<(Widget, bool)> _items(BuildContext context) {
+    final out = <(Widget, bool)>[];
+    for (final item in widget.items) {
+      final (Widget?, bool) entry = switch (item) {
+        PureEditorTool.separator => (const _Separator(), true),
+        PureEditorTool tool => (
+          _builtIn(context, tool),
+          tool == PureEditorTool.find,
+        ),
+        PureEditorToolbarButton button => (
+          _ToolbarButton(
+            key: button.key,
+            icon: button.icon,
+            tooltip: button.tooltip,
+            active: button.isActive?.call(controller) ?? false,
+            onPressed: button.isEnabled?.call(controller) ?? true
+                ? () => button.onPressed(controller)
+                : null,
+          ),
+          button.enabledWhenReadOnly,
+        ),
+        PureEditorToolbarWidget custom => (
+          Builder(builder: (context) => custom.builder(context, controller)),
+          custom.enabledWhenReadOnly,
+        ),
+      };
+      final (child, keep) = entry;
+      if (child == null) continue;
+      // No separator first, or after another one.
+      if (child is _Separator && (out.isEmpty || out.last.$1 is _Separator)) {
+        continue;
+      }
+      out.add((child, keep));
+    }
+    if (out.isNotEmpty && out.last.$1 is _Separator) out.removeLast();
+    return out;
+  }
+
+  /// A built-in tool, or null when it is hidden (no fonts, say).
+  Widget? _builtIn(BuildContext context, PureEditorTool tool) {
+    final editor = controller.editor;
+    final strings = PureEditorStrings.of(context);
+    final icons = widget.icons;
+    Widget mark(Widget icon, String label, String keys, Mark m) =>
+        _ToolbarButton(
+          icon: icon,
+          tooltip: '$label (${_shortcut(keys)})',
+          active: editor.isMarkActive(m.type),
+          onPressed: () => editor.toggleMark(m),
+        );
+    Widget block(Widget icon, String label, String? keys, BlockType t) =>
+        _ToolbarButton(
+          icon: icon,
+          tooltip: keys == null ? label : '$label (${_shortcut(keys)})',
+          active: editor.isBlockTypeActive(t),
+          onPressed: () => editor.setBlockType(t),
+        );
+    final inList = editor.selectedBlocks.any((b) => b.type.isList);
+    return switch (tool) {
+      PureEditorTool.undo => _ToolbarButton(
+        icon: icons.undo,
+        tooltip: '${strings.undo} (${_shortcut('Z')})',
+        onPressed: editor.canUndo ? editor.undo : null,
+      ),
+      PureEditorTool.redo => _ToolbarButton(
+        icon: icons.redo,
+        tooltip: '${strings.redo} (${_shortcut('Shift+Z')})',
+        onPressed: editor.canRedo ? editor.redo : null,
+      ),
+      PureEditorTool.blockType => _BlockTypeMenu(
+        controller: controller,
+        editorFocusNode: editorFocusNode,
+      ),
+      PureEditorTool.fontFamily =>
+        fontFamilies.isEmpty
+            ? null
+            : _MarkValueMenu(
+                controller: controller,
+                editorFocusNode: editorFocusNode,
+                type: MarkType.fontFamily,
+                tooltip: strings.font,
+                width: 140,
+                options: [for (final f in fontFamilies) Mark.fontFamily(f)],
+                label: (mark) => mark.fontFamily!,
+                itemStyle: (mark) => TextStyle(fontFamily: mark.fontFamily),
+              ),
+      PureEditorTool.fontSize =>
+        fontSizes.isEmpty
+            ? null
+            : _MarkValueMenu(
+                controller: controller,
+                editorFocusNode: editorFocusNode,
+                type: MarkType.fontSize,
+                tooltip: strings.fontSize,
+                width: 118,
+                options: [for (final px in fontSizes) Mark.fontSize(px)],
+                label: (mark) =>
+                    formatCssPx(mark.fontSize!).replaceAll('px', ''),
+              ),
+      PureEditorTool.bold => mark(icons.bold, strings.bold, 'B', Mark.bold),
+      PureEditorTool.italic => mark(
+        icons.italic,
+        strings.italic,
+        'I',
+        Mark.italic,
+      ),
+      PureEditorTool.underline => mark(
+        icons.underline,
+        strings.underline,
+        'U',
+        Mark.underline,
+      ),
+      PureEditorTool.strikethrough => mark(
+        icons.strikethrough,
+        strings.strikethrough,
+        'Shift+X',
+        Mark.strikethrough,
+      ),
+      PureEditorTool.inlineCode => mark(
+        icons.inlineCode,
+        strings.inlineCode,
+        'E',
+        Mark.code,
+      ),
+      PureEditorTool.textColor =>
+        textColors.isEmpty
+            ? null
+            : _ColorMenu(
+                key: const ValueKey('toolbar-text-color'),
+                controller: controller,
+                editorFocusNode: editorFocusNode,
+                type: MarkType.textColor,
+                colors: textColors,
+                icon: icons.textColor,
+              ),
+      PureEditorTool.highlight =>
+        highlightColors.isEmpty
+            ? null
+            : _ColorMenu(
+                key: const ValueKey('toolbar-highlight'),
+                controller: controller,
+                editorFocusNode: editorFocusNode,
+                type: MarkType.highlight,
+                colors: highlightColors,
+                icon: icons.highlight,
+              ),
+      PureEditorTool.bulletList => block(
+        icons.bulletList,
+        strings.bulletedList,
+        'Shift+8',
+        BlockType.bulletList,
+      ),
+      PureEditorTool.numberedList => block(
+        icons.numberedList,
+        strings.numberedList,
+        'Shift+7',
+        BlockType.numberedList,
+      ),
+      PureEditorTool.checklist => KeyedSubtree(
+        key: const ValueKey('toolbar-checklist'),
+        child: block(
+          icons.checklist,
+          strings.checklist,
+          null,
+          BlockType.checkList,
+        ),
+      ),
+      PureEditorTool.quote => block(
+        icons.quote,
+        strings.quote,
+        'Shift+9',
+        BlockType.quote,
+      ),
+      PureEditorTool.outdent => _ToolbarButton(
+        icon: icons.outdent,
+        tooltip: '${strings.decreaseIndent} (Shift+Tab)',
+        onPressed: inList ? editor.outdent : null,
+      ),
+      PureEditorTool.indent => _ToolbarButton(
+        icon: icons.indent,
+        tooltip: '${strings.increaseIndent} (Tab)',
+        onPressed: inList ? editor.indent : null,
+      ),
+      PureEditorTool.alignment => _AlignmentMenu(
+        controller: controller,
+        editorFocusNode: editorFocusNode,
+        icons: icons,
+      ),
+      PureEditorTool.link => _ToolbarButton(
+        icon: icons.link,
+        tooltip: '${strings.link} (${_shortcut('K')})',
+        active: editor.isMarkActive(MarkType.link),
+        onPressed: () =>
+            showLinkDialog(context, controller, refocus: editorFocusNode),
+      ),
+      PureEditorTool.image => _ToolbarButton(
+        icon: icons.image,
+        tooltip: editor.selectedImage == null
+            ? strings.insertImage
+            : strings.editImage,
+        active: editor.selectedImage != null,
+        onPressed:
+            onImageRequested ??
+            () =>
+                showImageDialog(context, controller, refocus: editorFocusNode),
+      ),
+      PureEditorTool.table => _TableMenu(
+        controller: controller,
+        editorFocusNode: editorFocusNode,
+        cellColors: widget.cellColors,
+        borderColors: widget.borderColors,
+        icon: icons.table,
+      ),
+      PureEditorTool.horizontalLine => _ToolbarButton(
+        key: const ValueKey('toolbar-divider'),
+        icon: icons.horizontalLine,
+        tooltip: strings.horizontalLine,
+        onPressed: editor.insertDivider,
+      ),
+      PureEditorTool.clearFormatting => _ToolbarButton(
+        icon: icons.clearFormatting,
+        tooltip: '${strings.clearFormatting} (${_shortcut(r'\')})',
+        onPressed: editor.clearFormatting,
+      ),
+      PureEditorTool.find => _ToolbarButton(
+        key: const ValueKey('toolbar-find'),
+        icon: icons.find,
+        tooltip: controller.readOnly
+            ? '${strings.find} (${_shortcut('F')})'
+            : '${strings.findAndReplace} (${_shortcut('F')})',
+        active: controller.find.isOpen,
+        onPressed: () => controller.find.isOpen
+            ? controller.find.close()
+            : controller.find.open(),
+      ),
+      PureEditorTool.separator => const _Separator(),
+    };
+  }
 }
 
 bool get _isApple =>
@@ -678,7 +797,7 @@ class _ToolbarButton extends StatelessWidget {
     this.bar,
   });
 
-  final IconData icon;
+  final Widget icon;
   final String tooltip;
   final VoidCallback? onPressed;
   final bool active;
@@ -693,7 +812,7 @@ class _ToolbarButton extends StatelessWidget {
     final bar = this.bar;
     return IconButton(
       icon: bar == null
-          ? Icon(icon)
+          ? icon
           : SizedBox(
               width: 24,
               height: 24,
@@ -701,7 +820,10 @@ class _ToolbarButton extends StatelessWidget {
                 children: [
                   Align(
                     alignment: Alignment.topCenter,
-                    child: Icon(icon, size: 19),
+                    child: IconTheme.merge(
+                      data: const IconThemeData(size: 19),
+                      child: icon,
+                    ),
                   ),
                   Align(
                     alignment: Alignment.bottomCenter,
@@ -742,6 +864,7 @@ class _ColorMenu extends StatefulWidget {
     required this.editorFocusNode,
     required this.type,
     required this.colors,
+    required this.icon,
   });
 
   final PureEditorController controller;
@@ -750,6 +873,7 @@ class _ColorMenu extends StatefulWidget {
   /// [MarkType.textColor] or [MarkType.highlight].
   final MarkType type;
   final List<Color> colors;
+  final Widget icon;
 
   @override
   State<_ColorMenu> createState() => _ColorMenuState();
@@ -827,7 +951,7 @@ class _ColorMenuState extends State<_ColorMenu> {
         ),
       ],
       builder: (context, menu, child) => _ToolbarButton(
-        icon: _isText ? Icons.format_color_text : Icons.border_color_outlined,
+        icon: widget.icon,
         tooltip: _isText ? strings.textColour : strings.highlight,
         bar: current != null
             ? Color(0xFF000000 | current)
@@ -925,33 +1049,46 @@ class _Swatch extends StatelessWidget {
 /// Left / center / right / justify for the selected text blocks. The
 /// button shows the current alignment.
 class _AlignmentMenu extends StatelessWidget {
-  const _AlignmentMenu({required this.controller, this.editorFocusNode});
+  const _AlignmentMenu({
+    required this.controller,
+    this.editorFocusNode,
+    required this.icons,
+  });
 
   final PureEditorController controller;
   final FocusNode? editorFocusNode;
+  final PureEditorToolbarIcons icons;
 
-  static final _options = [
+  List<
+    (
+      BlockAlignment,
+      Widget,
+      String Function(PureEditorStrings),
+      LogicalKeyboardKey,
+    )
+  >
+  get _options => [
     (
       BlockAlignment.left,
-      Icons.format_align_left,
+      icons.alignLeft,
       (PureEditorStrings s) => s.alignLeft,
       LogicalKeyboardKey.keyL,
     ),
     (
       BlockAlignment.center,
-      Icons.format_align_center,
+      icons.alignCenter,
       (PureEditorStrings s) => s.center,
       LogicalKeyboardKey.keyE,
     ),
     (
       BlockAlignment.right,
-      Icons.format_align_right,
+      icons.alignRight,
       (PureEditorStrings s) => s.alignRight,
       LogicalKeyboardKey.keyR,
     ),
     (
       BlockAlignment.justify,
-      Icons.format_align_justify,
+      icons.justify,
       (PureEditorStrings s) => s.justify,
       LogicalKeyboardKey.keyJ,
     ),
@@ -983,7 +1120,10 @@ class _AlignmentMenu extends StatelessWidget {
             width: 210,
             child: MenuItemButton(
               key: ValueKey('align-${alignment.name}'),
-              leadingIcon: Icon(icon, size: 20),
+              leadingIcon: IconTheme.merge(
+                data: const IconThemeData(size: 20),
+                child: icon,
+              ),
               // Only shown here; the editor handles the keys itself.
               shortcut: SingleActivator(
                 key,
@@ -1028,12 +1168,14 @@ class _TableMenu extends StatefulWidget {
     this.editorFocusNode,
     this.cellColors = const [],
     this.borderColors = const [],
+    required this.icon,
   });
 
   final PureEditorController controller;
   final FocusNode? editorFocusNode;
   final List<Color> cellColors;
   final List<Color> borderColors;
+  final Widget icon;
 
   @override
   State<_TableMenu> createState() => _TableMenuState();
@@ -1347,7 +1489,7 @@ class _TableMenuState extends State<_TableMenu> {
               ),
             ],
       builder: (context, menu, child) => _ToolbarButton(
-        icon: Icons.table_chart_outlined,
+        icon: widget.icon,
         tooltip: table == null ? strings.insertTable : strings.table,
         active: table != null,
         onPressed: () => menu.isOpen ? menu.close() : menu.open(),
