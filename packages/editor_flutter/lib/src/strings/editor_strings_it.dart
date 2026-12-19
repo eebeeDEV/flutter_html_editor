@@ -39,6 +39,10 @@ class PureEditorStringsIt extends PureEditorStrings {
   @override
   String get strikethrough => 'Barrato';
   @override
+  String get superscript => 'Apice';
+  @override
+  String get subscript => 'Pedice';
+  @override
   String get inlineCode => 'Codice in linea';
   @override
   String get bulletedList => 'Elenco puntato';

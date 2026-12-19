@@ -685,6 +685,10 @@ class _DocumentBuilder {
         add.add(Mark.strikethrough);
       case 'code' || 'kbd' || 'samp' || 'tt':
         add.add(Mark.code);
+      case 'sup':
+        add.add(Mark.superscript);
+      case 'sub':
+        add.add(Mark.subscript);
       case 'a':
         final href = sanitizeHref(attributes['href'] ?? '');
         if (href != null) add.add(Mark.link(href));
@@ -986,6 +990,18 @@ class _DocumentBuilder {
         case 'font-size':
           final size = parseCssFontSize(value);
           if (size != null) add.add(Mark.fontSize(size));
+        // Google Docs and Word raise and lower text with a span.
+        case 'vertical-align':
+          switch (value.trim()) {
+            case 'super' || 'top' || 'text-top':
+              add.add(Mark.superscript);
+            case 'sub' || 'bottom' || 'text-bottom':
+              add.add(Mark.subscript);
+            case 'baseline':
+              remove
+                ..add(MarkType.superscript)
+                ..add(MarkType.subscript);
+          }
         case 'text-decoration' || 'text-decoration-line':
           if (value.contains('underline')) add.add(Mark.underline);
           if (value.contains('line-through')) add.add(Mark.strikethrough);
@@ -1006,6 +1022,9 @@ class _DocumentBuilder {
       frame.remove.forEach(marks.remove);
       for (final mark in frame.add) {
         marks[mark.type] = mark;
+        // The innermost of superscript and subscript wins.
+        if (mark.type == MarkType.superscript) marks.remove(MarkType.subscript);
+        if (mark.type == MarkType.subscript) marks.remove(MarkType.superscript);
       }
     }
     return marks.values.toSet();

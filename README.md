@@ -273,6 +273,20 @@ to it.
     lines are announced. `PureEditor.semanticsLabel` names the editor.
     The toolbar's dropdowns read their value, swatches say which is
     chosen, and the table size grid can be grown and shrunk step by step.
+29. ✅ Superscript and subscript (x², H₂O): toolbar buttons and
+    Cmd/Ctrl+. and Cmd/Ctrl+, (as in Google Docs); each replaces the other.
+    HTML `<sup>` and `<sub>`, and Google Docs' and Word's
+    `vertical-align: super/sub` spans when pasted; Markdown keeps them as
+    HTML with `keepHtml`. Drawn smaller and raised or lowered
+    (`PureEditorStyles.scriptScale`, `superscriptRise`, `subscriptDrop`).
+30. ✅ Slash menu: "/" at the start of a line or after a space opens a
+    menu of blocks next to the caret (text, headings, lists, checklist,
+    quote, code block, superscript and subscript for the text typed next,
+    table, picture, line); typing filters it (also by
+    keywords such as `h2`, `ul`, `todo`, `hr`), the arrows move, Enter or
+    Tab picks, Escape closes; click or tap works too. `PureEditor`'s
+    `slashMenu: false` turns it off and `slashCommands` adds the app's own
+    `PureEditorSlashCommand`s.
 
 ## Known gaps
 

@@ -38,6 +38,9 @@ class PureEditorStyles {
     ),
     this.dividerColor = const Color(0x55808080),
     this.dividerThickness = 1,
+    this.scriptScale = 0.75,
+    this.superscriptRise = 0.35,
+    this.subscriptDrop = 0.2,
   });
 
   /// Font size multipliers for heading 1, 2, 3.
@@ -76,6 +79,13 @@ class PureEditorStyles {
   /// A horizontal line's colour and thickness.
   final Color dividerColor;
   final double dividerThickness;
+
+  /// Superscript and subscript text: its size relative to the text around
+  /// it, and how far it is raised or lowered, as a fraction of that
+  /// text's size.
+  final double scriptScale;
+  final double superscriptRise;
+  final double subscriptDrop;
 
   final Color linkColor;
   final Color codeBackground;
@@ -117,6 +127,8 @@ class PureEditorStyles {
           size = mark.fontSize;
         case MarkType.textColor || MarkType.highlight:
           break; // Below: they win over link and code colours.
+        case MarkType.superscript || MarkType.subscript:
+          break; // Sized and placed by buildSpan and scriptRuns.
       }
     }
     for (final mark in marks) {
@@ -188,17 +200,61 @@ class PureEditorStyles {
     };
   }
 
-  /// The span to paint for [content] in [base] style.
+  /// The span to lay out for [content] in [base] style. Superscript and
+  /// subscript runs are smaller and invisible: the paragraph paints them
+  /// raised or lowered on top (see [scriptRuns]).
   TextSpan buildSpan(InlineText content, TextStyle base) => TextSpan(
     style: base,
     children: [
       for (final run in content.runs)
         TextSpan(
           text: run.text,
-          style: run.marks.isEmpty ? null : styleFor(run.marks),
+          style: run.marks.isEmpty
+              ? null
+              : _isScript(run.marks)
+              ? _scriptStyle(run.marks, base).copyWith(
+                  color: const Color(0x00000000),
+                  decorationColor: const Color(0x00000000),
+                )
+              : styleFor(run.marks),
         ),
     ],
   );
+
+  static bool _isScript(Set<Mark> marks) => marks.any(
+    (m) => m.type == MarkType.superscript || m.type == MarkType.subscript,
+  );
+
+  /// A script run's style: its marks' style, smaller.
+  TextStyle _scriptStyle(Set<Mark> marks, TextStyle base) {
+    final style = styleFor(marks);
+    final size = style.fontSize ?? base.fontSize ?? 14;
+    return style.copyWith(fontSize: size * scriptScale);
+  }
+
+  /// The superscript and subscript runs of [content], to paint over their
+  /// invisible place in the layout: their range, their visible style
+  /// (complete, on [base]) and how far to move them down (negative: up).
+  List<ScriptRun> scriptRuns(InlineText content, TextStyle base) {
+    final runs = <ScriptRun>[];
+    var offset = 0;
+    for (final run in content.runs) {
+      final start = offset;
+      offset += run.text.length;
+      if (!_isScript(run.marks)) continue;
+      final size = styleFor(run.marks).fontSize ?? base.fontSize ?? 14;
+      final up = run.marks.any((m) => m.type == MarkType.superscript);
+      runs.add(
+        ScriptRun(
+          start: start,
+          end: offset,
+          style: base.merge(_scriptStyle(run.marks, base)),
+          shift: up ? -superscriptRise * size : subscriptDrop * size,
+        ),
+      );
+    }
+    return runs;
+  }
 
   @override
   bool operator ==(Object other) =>
@@ -222,10 +278,13 @@ class PureEditorStyles {
       other.checkedColor == checkedColor &&
       other.checkedItemStyle == checkedItemStyle &&
       other.dividerColor == dividerColor &&
-      other.dividerThickness == dividerThickness;
+      other.dividerThickness == dividerThickness &&
+      other.scriptScale == scriptScale &&
+      other.superscriptRise == superscriptRise &&
+      other.subscriptDrop == subscriptDrop;
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     linkColor,
     codeBackground,
     codeFontFamily,
@@ -246,7 +305,38 @@ class PureEditorStyles {
     checkedItemStyle,
     dividerColor,
     dividerThickness,
-  );
+    scriptScale,
+    superscriptRise,
+    subscriptDrop,
+  ]);
+}
+
+/// A superscript or subscript run to paint: the text from [start] to
+/// [end], in [style], moved down by [shift] (up when negative).
+@immutable
+class ScriptRun {
+  const ScriptRun({
+    required this.start,
+    required this.end,
+    required this.style,
+    required this.shift,
+  });
+
+  final int start;
+  final int end;
+  final TextStyle style;
+  final double shift;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ScriptRun &&
+      other.start == start &&
+      other.end == end &&
+      other.style == style &&
+      other.shift == shift;
+
+  @override
+  int get hashCode => Object.hash(start, end, style, shift);
 }
 
 bool _listEquals(List<String> a, List<String> b) {

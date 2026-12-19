@@ -6,7 +6,8 @@ import 'dart:convert';
 import 'package:editor_core/editor_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart' show AdaptiveTextSelectionToolbar;
+import 'package:flutter/material.dart'
+    show AdaptiveTextSelectionToolbar, Icon, Icons;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -25,6 +26,8 @@ import 'editor_controller.dart';
 import 'editor_strings.dart';
 import 'editor_styles.dart';
 import 'find_bar.dart';
+import 'image_dialog.dart';
+import 'slash_menu.dart';
 
 /// The editor widget: renders the controller's document and turns pointer,
 /// keyboard and IME input into `editor_core` commands.
@@ -54,6 +57,8 @@ class PureEditor extends StatefulWidget {
     this.placeholder,
     this.placeholderStyle,
     this.semanticsLabel,
+    this.slashMenu = true,
+    this.slashCommands = const [],
     this.dropImages = true,
     this.maxDroppedImageBytes = 10 * 1024 * 1024,
     this.onImageDropped,
@@ -120,6 +125,14 @@ class PureEditor extends StatefulWidget {
   /// bullet or number.
   final String? semanticsLabel;
 
+  /// Typing "/" at the start of a line or after a space opens a menu of
+  /// commands (text, headings, lists, checklist, quote, code block, table,
+  /// picture, line); typing filters it, the arrows and Enter pick one.
+  final bool slashMenu;
+
+  /// The app's own commands, after the editor's in the slash menu.
+  final List<PureEditorSlashCommand> slashCommands;
+
   /// Takes pictures (PNG, JPEG, GIF, WebP) dragged onto the editor from
   /// outside the app and dropped: from Finder or Explorer, the desktop, a
   /// browser. They go in where they are dropped. In a browser, on macOS
@@ -147,6 +160,279 @@ class _PureEditorState extends State<PureEditor>
       widget.focusNode ?? (_ownFocusNode ??= FocusNode());
 
   final ScrollController _scrollController = ScrollController();
+
+  /// The slash menu: where its "/" is (null while closed) and the command
+  /// picked by the arrows.
+  final OverlayPortalController _slashPortal = OverlayPortalController();
+  DocPosition? _slashAt;
+  int _slashSelected = 0;
+
+  /// Where the "/" is drawn (global), measured after layout.
+  Rect? _slashCaret;
+
+  /// The editor's own commands, then the app's.
+  List<PureEditorSlashCommand> get _slashCommands {
+    final s = PureEditorStrings.of(context);
+    PureEditorSlashCommand type(
+      String label,
+      IconData icon,
+      BlockType blockType,
+      List<String> keywords,
+    ) => PureEditorSlashCommand(
+      label: label,
+      icon: Icon(icon),
+      keywords: keywords,
+      onSelected: (c) => c.editor.setBlockType(blockType),
+    );
+    return [
+      type(s.normalText, Icons.notes, BlockType.paragraph, [
+        'text',
+        'paragraph',
+      ]),
+      type(s.heading(1), Icons.title, BlockType.heading1, ['h1', 'title']),
+      type(s.heading(2), Icons.title, BlockType.heading2, ['h2']),
+      type(s.heading(3), Icons.title, BlockType.heading3, ['h3']),
+      type(s.bulletedList, Icons.format_list_bulleted, BlockType.bulletList, [
+        'ul',
+        'bullet',
+        'list',
+      ]),
+      type(s.numberedList, Icons.format_list_numbered, BlockType.numberedList, [
+        'ol',
+        'number',
+        'list',
+      ]),
+      type(s.checklist, Icons.checklist, BlockType.checkList, [
+        'todo',
+        'task',
+        'check',
+      ]),
+      type(s.quote, Icons.format_quote, BlockType.quote, ['blockquote']),
+      type(s.codeBlock, Icons.code, BlockType.codeBlock, ['code', 'pre']),
+      // The text typed next is raised or lowered.
+      PureEditorSlashCommand(
+        label: s.superscript,
+        icon: const Icon(Icons.superscript),
+        keywords: const ['sup', 'power', 'exponent'],
+        onSelected: (c) => c.editor.toggleMark(Mark.superscript),
+      ),
+      PureEditorSlashCommand(
+        label: s.subscript,
+        icon: const Icon(Icons.subscript),
+        keywords: const ['sub', 'index'],
+        onSelected: (c) => c.editor.toggleMark(Mark.subscript),
+      ),
+      PureEditorSlashCommand(
+        label: s.insertTable,
+        icon: const Icon(Icons.table_chart_outlined),
+        keywords: const ['table', 'grid'],
+        onSelected: (c) => c.editor.insertTable(3, 3),
+      ),
+      PureEditorSlashCommand(
+        label: s.insertImage,
+        icon: const Icon(Icons.image_outlined),
+        keywords: const ['image', 'picture', 'photo', 'img'],
+        onSelected: (c) {
+          final request = widget.onImageRequested;
+          if (request != null) {
+            request();
+          } else {
+            showImageDialog(context, c, refocus: _focusNode);
+          }
+        },
+      ),
+      PureEditorSlashCommand(
+        label: s.horizontalLine,
+        icon: const Icon(Icons.horizontal_rule),
+        keywords: const ['hr', 'line', 'divider', 'rule'],
+        onSelected: (c) => c.editor.insertDivider(),
+      ),
+      ...widget.slashCommands,
+    ];
+  }
+
+  /// What was typed after the "/".
+  String get _slashQuery {
+    final at = _slashAt!;
+    final block = _editor.document.paragraph(at.blockId);
+    final caret = _editor.selection.extent.offset;
+    return block.text.substring(at.offset + 1, caret);
+  }
+
+  List<PureEditorSlashCommand> get _slashMatches {
+    final query = _slashQuery;
+    return [
+      for (final command in _slashCommands)
+        if (command.matches(query)) command,
+    ];
+  }
+
+  /// After every change: opens the menu when a "/" was just typed at the
+  /// start of a line or after a space, and closes it when the caret leaves
+  /// the "/…" or nothing can match any more.
+  void _updateSlashMenu(Document? before) {
+    final selection = _editor.selection;
+    final document = _editor.document;
+    final block =
+        selection.isCollapsed && document.contains(selection.extent.blockId)
+        ? document.blockById(selection.extent.blockId)
+        : null;
+    if (!widget.slashMenu ||
+        _readOnly ||
+        block is! ParagraphBlock ||
+        block.type == BlockType.codeBlock) {
+      _closeSlashMenu();
+      return;
+    }
+    final text = block.text;
+    final offset = selection.extent.offset;
+    final at = _slashAt;
+    if (at != null) {
+      final query =
+          at.blockId == block.id &&
+              offset > at.offset &&
+              at.offset < text.length &&
+              text[at.offset] == '/'
+          ? text.substring(at.offset + 1, offset)
+          : null;
+      if (query == null ||
+          query.contains('\n') ||
+          query.length > 40 ||
+          query.endsWith('  ') ||
+          (query.endsWith(' ') && _slashMatches.isEmpty)) {
+        _closeSlashMenu();
+        return;
+      }
+      final count = _slashMatches.length;
+      _slashSelected = count == 0 ? 0 : _slashSelected.clamp(0, count - 1);
+      _followSlashMenu();
+      return;
+    }
+    // Opens on a "/" just typed (the text before is the text now without
+    // it), first on the line or after a space.
+    if (offset == 0 || text[offset - 1] != '/') return;
+    if (offset >= 2 && text[offset - 2].trim().isNotEmpty) return;
+    final old = before != null && before.contains(block.id)
+        ? before.blockById(block.id)
+        : null;
+    if (old is! ParagraphBlock ||
+        old.text != text.replaceRange(offset - 1, offset, '')) {
+      return;
+    }
+    _slashAt = DocPosition(block.id, offset - 1);
+    _slashSelected = 0;
+    _slashPortal.show();
+    _followSlashMenu();
+  }
+
+  void _closeSlashMenu() {
+    _slashAt = null;
+    _slashCaret = null;
+    if (_slashPortal.isShowing) _slashPortal.hide();
+  }
+
+  /// The menu follows the caret once the layout is done (after typing or
+  /// scrolling).
+  void _followSlashMenu() {
+    if (_slashAt == null) return;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      final at = _slashAt;
+      if (!mounted || at == null) return;
+      final box = _renderFor(at.blockId);
+      if (box == null || !box.attached || !box.hasSize) return;
+      final caret = box.caretRect(at.offset);
+      final rect = Rect.fromPoints(
+        box.localToGlobal(caret.topLeft),
+        box.localToGlobal(caret.bottomRight),
+      );
+      if (rect != _slashCaret) setState(() => _slashCaret = rect);
+    });
+  }
+
+  /// The arrows, Enter, Tab and Escape while the menu is open; null for
+  /// other keys.
+  KeyEventResult? _slashKey(LogicalKeyboardKey key) {
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isMetaPressed ||
+        keyboard.isControlPressed ||
+        keyboard.isAltPressed) {
+      return null;
+    }
+    final count = _slashMatches.length;
+    if (key == LogicalKeyboardKey.escape) {
+      _closeSlashMenu();
+      setState(() {});
+      return KeyEventResult.handled;
+    }
+    if (count == 0) return null;
+    if (key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.arrowUp) {
+      final step = key == LogicalKeyboardKey.arrowDown ? 1 : -1;
+      setState(() => _slashSelected = (_slashSelected + step) % count);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.tab) {
+      _runSlashCommand(_slashSelected);
+      return KeyEventResult.handled;
+    }
+    return null;
+  }
+
+  /// Removes the "/…" and runs the [index]th matching command.
+  void _runSlashCommand(int index) {
+    final matches = _slashMatches;
+    final at = _slashAt;
+    if (at == null || index >= matches.length) return;
+    final caret = _editor.selection.extent;
+    _closeSlashMenu();
+    _editor.setSelection(DocSelection(base: at, extent: caret));
+    _editor.deleteSelection();
+    _focusNode.requestFocus();
+    matches[index].onSelected(widget.controller);
+  }
+
+  /// The menu under the "/" (above it when there is no room below), in
+  /// the overlay.
+  Widget _buildSlashMenu(BuildContext context) {
+    final caret = _slashCaret;
+    final overlay = Overlay.maybeOf(context)?.context.findRenderObject();
+    if (_slashAt == null ||
+        caret == null ||
+        overlay is! RenderBox ||
+        !overlay.hasSize) {
+      return const SizedBox.shrink();
+    }
+    final top = overlay.globalToLocal(caret.topLeft);
+    final bottom = overlay.globalToLocal(caret.bottomLeft);
+    final room = overlay.size;
+    const gap = 4.0;
+    final below =
+        bottom.dy + gap + SlashMenuView.maxHeight <= room.height ||
+        top.dy - gap - SlashMenuView.maxHeight < 0;
+    final double left = top.dx.clamp(
+      8.0,
+      math.max(8.0, room.width - SlashMenuView.width - 8),
+    );
+    final matches = _slashMatches;
+    return Stack(
+      children: [
+        Positioned(
+          left: left,
+          top: below ? bottom.dy + gap : null,
+          bottom: below ? null : room.height - top.dy + gap,
+          child: SlashMenuView(
+            commands: matches,
+            selected: _slashSelected,
+            noResults: PureEditorStrings.of(context).noResults,
+            onSelected: _runSlashCommand,
+            onHover: (i) => setState(() => _slashSelected = i),
+          ),
+        ),
+      ],
+    );
+  }
 
   /// What screen readers can do in a paragraph.
   late final _semanticsActions = _SemanticsActions(this);
@@ -191,6 +477,8 @@ class _PureEditorState extends State<PureEditor>
     _stopFileDrops = listenToFileDrops(this);
     _wasReadOnly = _readOnly;
     _scrollController.addListener(_hideMenu);
+    _scrollController.addListener(_followSlashMenu);
+    _documentSeen = widget.controller.document;
     widget.controller.addListener(_onEditorChanged);
     widget.controller.find.addListener(_onFindChanged);
     _focusNode.addListener(_onFocusChanged);
@@ -202,6 +490,8 @@ class _PureEditorState extends State<PureEditor>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onEditorChanged);
+      _documentSeen = widget.controller.document;
+      _closeSlashMenu();
       widget.controller.addListener(_onEditorChanged);
       oldWidget.controller.find.removeListener(_onFindChanged);
       widget.controller.find.addListener(_onFindChanged);
@@ -346,7 +636,9 @@ class _PureEditorState extends State<PureEditor>
     if (!identical(document, _documentSeen) || !_editor.selection.isCollapsed) {
       _showCaretHandle = false;
     }
+    final before = _documentSeen;
     _documentSeen = document;
+    _updateSlashMenu(before);
     setState(() {});
     _restartBlink();
     if (!_inImeUpdate) _syncImeValue();
@@ -361,6 +653,7 @@ class _PureEditorState extends State<PureEditor>
       _closeInput();
       _blinkTimer?.cancel();
       _hideMenu();
+      _closeSlashMenu();
     }
     setState(() {});
   }
@@ -820,6 +1113,10 @@ class _PureEditorState extends State<PureEditor>
     // While the IME composes (e.g. Japanese input), keys belong to it.
     if (!_composing.isCollapsed) return KeyEventResult.ignored;
     _hideMenu();
+    if (_slashAt != null) {
+      final handled = _slashKey(event.logicalKey);
+      if (handled != null) return handled;
+    }
 
     final keyboard = HardwareKeyboard.instance;
     final shift = keyboard.isShiftPressed;
@@ -1101,6 +1398,9 @@ class _PureEditorState extends State<PureEditor>
       LogicalKeyboardKey.keyI => () => _editor.toggleMark(Mark.italic),
       LogicalKeyboardKey.keyU => () => _editor.toggleMark(Mark.underline),
       LogicalKeyboardKey.keyE => () => _editor.toggleMark(Mark.code),
+      // As in Google Docs.
+      LogicalKeyboardKey.period => () => _editor.toggleMark(Mark.superscript),
+      LogicalKeyboardKey.comma => () => _editor.toggleMark(Mark.subscript),
       LogicalKeyboardKey.backslash => _editor.clearFormatting,
       LogicalKeyboardKey.keyK => widget.onLinkRequested,
       _ => null,
@@ -2883,7 +3183,11 @@ class _PureEditorState extends State<PureEditor>
     final withHandles = OverlayPortal(
       controller: _handlesPortal,
       overlayChildBuilder: _buildHandles,
-      child: withFind,
+      child: OverlayPortal(
+        controller: _slashPortal,
+        overlayChildBuilder: _buildSlashMenu,
+        child: withFind,
+      ),
     );
     final background = widget.backgroundColor;
     return background == null

@@ -39,6 +39,10 @@ class PureEditorStringsNl extends PureEditorStrings {
   @override
   String get strikethrough => 'Doorhalen';
   @override
+  String get superscript => 'Superscript';
+  @override
+  String get subscript => 'Subscript';
+  @override
   String get inlineCode => 'Code in tekst';
   @override
   String get bulletedList => 'Opsomming';
