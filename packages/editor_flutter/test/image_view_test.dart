@@ -266,6 +266,52 @@ void main() {
     );
   });
 
+  testWidgets('image bar: stays over the picture when scrolling, tooltips', (
+    tester,
+  ) async {
+    controller = EditorController(
+      document: Document([
+        for (var i = 0; i < 12; i++) ParagraphBlock(id: 'p$i', text: 'Line $i'),
+        const ImageBlock(id: 'i', src: 'https://x.test/a.png', width: 200),
+        for (var i = 12; i < 40; i++)
+          ParagraphBlock(id: 'p$i', text: 'Line $i'),
+      ]),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: EditorView(controller: controller, imageProvider: (_) => null),
+        ),
+      ),
+    );
+    controller.editor.selectImage('i');
+    await tester.pump();
+    await tester.pump();
+    double gap() =>
+        tester.getTopLeft(find.byType(ImageBlockView)).dy -
+        tester.getBottomLeft(find.byTooltip('Center')).dy;
+    final before = gap();
+    expect(before, greaterThan(0));
+    final scrollable = tester.state<ScrollableState>(find.byType(Scrollable));
+    scrollable.position.jumpTo(60);
+    await tester.pump();
+    expect(gap(), closeTo(before, 0.5));
+    expect(
+      tester.getTopLeft(find.byTooltip('Align left')).dx,
+      closeTo(tester.getTopLeft(find.byType(ImageBlockView)).dx + 4, 4),
+    );
+
+    // A mouse resting on a button shows its tooltip.
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(
+      location: tester.getCenter(find.byTooltip('Center')),
+    );
+    addTearDown(mouse.removePointer);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('Center'), findsOneWidget);
+  });
+
   testWidgets('toolbar: insert an image from an address', (tester) async {
     await pumpEditor(tester, toolbar: true);
     controller.editor.setSelection(

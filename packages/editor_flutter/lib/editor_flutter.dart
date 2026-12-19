@@ -9,6 +9,8 @@ export 'src/blocks/paragraph_block_view.dart';
 export 'src/blocks/table_block_view.dart';
 export 'src/clipboard/rich_clipboard.dart'
     show RichClipboard, RichClipboardData;
+export 'src/drop/file_drop.dart'
+    show DroppedFile, debugSimulateFileDrop, imageTypeOf;
 export 'src/editor_controller.dart';
 export 'src/editor_styles.dart';
 export 'src/editor_toolbar.dart';

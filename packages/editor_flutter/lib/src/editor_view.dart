@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:editor_core/editor_core.dart';
 import 'package:flutter/foundation.dart';
@@ -17,6 +18,7 @@ import 'blocks/image_block_view.dart';
 import 'blocks/paragraph_block_view.dart';
 import 'blocks/table_block_view.dart';
 import 'clipboard/rich_clipboard.dart';
+import 'drop/file_drop.dart';
 import 'editor_controller.dart';
 import 'editor_styles.dart';
 import 'find_bar.dart';
@@ -48,6 +50,9 @@ class EditorView extends StatefulWidget {
     this.findMatchColor = const Color(0x80FFD54F),
     this.placeholder,
     this.placeholderStyle,
+    this.dropImages = true,
+    this.maxDroppedImageBytes = 10 * 1024 * 1024,
+    this.onImageDropped,
   });
 
   final EditorController controller;
@@ -105,12 +110,28 @@ class EditorView extends StatefulWidget {
   /// default its colour at 40% opacity.
   final TextStyle? placeholderStyle;
 
+  /// Takes pictures (PNG, JPEG, GIF, WebP) dragged onto the editor from
+  /// outside the app and dropped: from Finder or Explorer, the desktop, a
+  /// browser. They go in where they are dropped. In a browser, on macOS
+  /// and on Windows; other platforms don't report dropped files.
+  final bool dropImages;
+
+  /// Dropped pictures larger than this are left out (10 MB by default):
+  /// they are embedded in the document.
+  final int maxDroppedImageBytes;
+
+  /// Gives a dropped picture's `src`, for instance after uploading it to
+  /// the app's server; null leaves it out. By default the picture is
+  /// embedded in the document as a `data:` URI.
+  final FutureOr<String?> Function(DroppedFile file)? onImageDropped;
+
   @override
   State<EditorView> createState() => _EditorViewState();
 }
 
 class _EditorViewState extends State<EditorView>
-    with TextInputClient, DeltaTextInputClient, WidgetsBindingObserver {
+    with TextInputClient, DeltaTextInputClient, WidgetsBindingObserver
+    implements FileDropListener {
   FocusNode? _ownFocusNode;
   FocusNode get _focusNode =>
       widget.focusNode ?? (_ownFocusNode ??= FocusNode());
@@ -154,6 +175,7 @@ class _EditorViewState extends State<EditorView>
     WidgetsBinding.instance.addObserver(this);
     _disableBrowserMenu();
     _listenToBrowserClipboard();
+    _stopFileDrops = listenToFileDrops(this);
     _wasReadOnly = _readOnly;
     _scrollController.addListener(_hideMenu);
     widget.controller.addListener(_onEditorChanged);
@@ -183,6 +205,7 @@ class _EditorViewState extends State<EditorView>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _stopBrowserClipboard?.call();
+    _stopFileDrops();
     _menu.remove();
     _enableBrowserMenu();
     _handlesTick.dispose();
@@ -1378,6 +1401,119 @@ class _EditorViewState extends State<EditorView>
   DocSelection? _dragAnchor;
   int _dragUnit = 1;
 
+  // Drag and drop inside the editor: pressing on the selection (or on a
+  // picture) and dragging moves it; with Alt (Option), copies it.
+
+  /// Where the press on the selection was, until the button is released.
+  Offset? _moveFrom;
+
+  /// For a press on selected text: where the caret goes if the mouse
+  /// doesn't move (a plain click in the selection).
+  DocPosition? _moveClick;
+
+  /// Where the dragged content would drop, once the mouse has moved.
+  DocPosition? _dropTarget;
+
+  /// Whether dropping copies (Alt/Option held) rather than moves.
+  static bool get _dropCopies => HardwareKeyboard.instance.isAltPressed;
+
+  /// Whether a press at [global] ([position], on [image] if any) is on
+  /// the selection, so dragging should move it.
+  bool _pressesSelection(
+    Offset global,
+    DocPosition position,
+    ImageBlock? image,
+  ) {
+    final selection = _editor.selection;
+    final document = _editor.document;
+    if (selection.isCollapsed || document.cellRange(selection) != null) {
+      return false;
+    }
+    final (start, end) = document.ordered(selection);
+    if (image != null) {
+      return document.compare(DocPosition(image.id, 0), start) >= 0 &&
+          document.compare(DocPosition(image.id, 1), end) <= 0;
+    }
+    return document.compare(position, start) > 0 &&
+        document.compare(position, end) < 0;
+  }
+
+  void _dragDropTo(Offset global) {
+    final target = _positionAtGlobal(global);
+    if (target != null && target != _dropTarget) {
+      setState(() => _dropTarget = target);
+    }
+  }
+
+  void _endMove(PointerEvent event) {
+    final target = _dropTarget;
+    final click = _moveClick;
+    _moveFrom = null;
+    _moveClick = null;
+    if (target != null) {
+      setState(() => _dropTarget = null);
+      if (event is PointerUpEvent) {
+        _editor.moveSelectionTo(target, copy: _dropCopies);
+      }
+    } else if (click != null && event is PointerUpEvent) {
+      _editor.setSelection(DocSelection.collapsed(click));
+    }
+  }
+
+  // Files dragged onto the editor from outside the app.
+
+  late final VoidCallback _stopFileDrops;
+
+  /// A file drag from outside is over this editor (it set [_dropTarget]).
+  bool _fileDragOver = false;
+
+  /// Whether [global] is over this editor and it takes dropped pictures.
+  bool _takesDropAt(Offset global) {
+    if (!widget.dropImages || _readOnly || !mounted) return false;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize || !box.attached) return false;
+    return (Offset.zero & box.size).contains(box.globalToLocal(global));
+  }
+
+  @override
+  void fileDragOver(Offset position) {
+    if (_takesDropAt(position)) {
+      _fileDragOver = true;
+      _dragDropTo(position);
+    } else {
+      fileDragLeft();
+    }
+  }
+
+  @override
+  void fileDragLeft() {
+    if (!_fileDragOver) return;
+    _fileDragOver = false;
+    if (mounted) setState(() => _dropTarget = null);
+  }
+
+  @override
+  Future<void> filesDropped(Offset position, List<DroppedFile> files) async {
+    fileDragLeft();
+    if (!_takesDropAt(position)) return;
+    final target = _positionAtGlobal(position);
+    if (target == null) return;
+    final images = <Block>[];
+    for (final file in files) {
+      final type = file.imageType;
+      if (type == null || file.bytes.length > widget.maxDroppedImageBytes) {
+        continue;
+      }
+      final src = widget.onImageDropped != null
+          ? await widget.onImageDropped!(file)
+          : 'data:$type;base64,${base64Encode(file.bytes)}';
+      if (src != null) images.add(ImageBlock(id: 'dropped', src: src));
+    }
+    if (images.isEmpty || !mounted) return;
+    _editor.insertContentAt(target, images);
+    _focusNode.requestFocus();
+  }
+
   final Stopwatch _touchClock = Stopwatch()..start();
 
   /// A table column (or the table's edge) is being dragged: the pointer
@@ -1496,6 +1632,17 @@ class _EditorViewState extends State<EditorView>
       _dragLineTo(lineDrag, event.position);
       return;
     }
+    final moveFrom = _moveFrom;
+    if (moveFrom != null && event.buttons & kPrimaryButton != 0) {
+      // Past a few pixels, it's a drag of the selection.
+      if (_dropTarget == null &&
+          (event.position - moveFrom).distance < kPrecisePointerPanSlop) {
+        return;
+      }
+      _dragDropTo(event.position);
+      _autoScroll(event.position, _dragDropTo);
+      return;
+    }
     if (event.buttons & kPrimaryButton == 0 || _dragAnchor == null) return;
     _dragTo(event.position);
     _autoScroll(event.position, _dragTo);
@@ -1503,6 +1650,7 @@ class _EditorViewState extends State<EditorView>
 
   void _onPointerUp(PointerEvent event) {
     if (event.kind != PointerDeviceKind.touch) _stopAutoScroll();
+    if (_moveFrom != null) _endMove(event);
     if (_lineDrag != null) setState(() => _lineDrag = null);
   }
 
@@ -2052,7 +2200,18 @@ class _EditorViewState extends State<EditorView>
     final position = _positionAtGlobal(global);
     if (position == null) return;
     final image = _imageAtGlobal(global);
-    if (image != null && !HardwareKeyboard.instance.isShiftPressed) {
+    final shift = HardwareKeyboard.instance.isShiftPressed;
+    if (_clickCount == 1 &&
+        !shift &&
+        !_readOnly &&
+        _pressesSelection(global, position, image)) {
+      // Maybe the start of a drag: decided when the mouse moves.
+      _dragAnchor = null;
+      _moveFrom = global;
+      _moveClick = image == null ? position : null;
+      return;
+    }
+    if (image != null && !shift) {
       final whole = DocSelection(
         base: DocPosition(image.id, 0),
         extent: DocPosition(image.id, 1),
@@ -2061,6 +2220,11 @@ class _EditorViewState extends State<EditorView>
       _dragUnit = 1;
       _editor.setSelection(whole);
       if (_clickCount == 2 && !_readOnly) widget.onImageRequested?.call();
+      // Dragging a picture moves it.
+      if (!_readOnly) {
+        _dragAnchor = null;
+        _moveFrom = global;
+      }
       return;
     }
     if (_clickCount == 1 && HardwareKeyboard.instance.isShiftPressed) {
@@ -2447,11 +2611,13 @@ class _EditorViewState extends State<EditorView>
         widget.selectionColor ??
         selectionStyle.selectionColor ??
         const Color(0x661A73E8);
+    final drop = _dropTarget;
     final showCaret =
+        drop != null ||
         _focusNode.hasFocus &&
-        _caretVisible &&
-        selection.isCollapsed &&
-        !_readOnly;
+            _caretVisible &&
+            selection.isCollapsed &&
+            !_readOnly;
     final look = _Look(
       style: style,
       selection: selection,
@@ -2461,6 +2627,7 @@ class _EditorViewState extends State<EditorView>
       selectionColor: selectionColor,
       showCaret: showCaret,
       selectedImage: _editor.selectedImage?.id,
+      caret: drop ?? selection.extent,
     );
     final topSelected = selection.isCollapsed
         ? null
@@ -2477,6 +2644,8 @@ class _EditorViewState extends State<EditorView>
             ? SystemMouseCursors.resizeRight
             : (_lineDrag?.row ?? _lineHover?.row) == false
             ? SystemMouseCursors.resizeDown
+            : _dropTarget != null
+            ? (_dropCopies ? SystemMouseCursors.copy : SystemMouseCursors.move)
             : _overLink
             ? SystemMouseCursors.click
             : SystemMouseCursors.text,
@@ -2590,7 +2759,6 @@ class _EditorViewState extends State<EditorView>
     final block = siblings[i];
     final start = look.start;
     final end = look.end;
-    final selection = look.selection;
     final inSelection =
         selected != null && i >= selected.first && i <= selected.last;
     final previous = i > 0 ? siblings[i - 1] : null;
@@ -2615,10 +2783,14 @@ class _EditorViewState extends State<EditorView>
               inSelection &&
               (i > selected.first || start.offset == 0) &&
               (i < selected.last || end.offset == 1),
-          showControls: look.selectedImage == block.id && !_readOnly,
+          // Not while it is being dragged somewhere else.
+          showControls:
+              look.selectedImage == block.id &&
+              !_readOnly &&
+              _dropTarget == null,
           handleLinks: _handleLinksFor(block.id),
-          caretOffset: block.id == selection.extent.blockId
-              ? selection.extent.offset
+          caretOffset: block.id == look.caret.blockId
+              ? look.caret.offset
               : null,
           showCaret: look.showCaret,
           onResized: (width) => _editor.updateImage(block.id, width: width),
@@ -2715,8 +2887,8 @@ class _EditorViewState extends State<EditorView>
                       _composing.end <= block.length
                   ? _composing
                   : null,
-              caretOffset: block.id == selection.extent.blockId
-                  ? selection.extent.offset
+              caretOffset: block.id == look.caret.blockId
+                  ? look.caret.offset
                   : null,
               showCaret: look.showCaret,
               handleLinks: _handleLinksFor(block.id),
@@ -2753,9 +2925,7 @@ class _EditorViewState extends State<EditorView>
       selectionColor: look.selectionColor,
       highlighted: highlighted,
       selectedCells: selectedCells,
-      caretOffset: table.id == selection.extent.blockId
-          ? selection.extent.offset
-          : null,
+      caretOffset: table.id == look.caret.blockId ? look.caret.offset : null,
       showCaret: look.showCaret,
       cellKey: (cell) => _cellKeyFor(cell.id),
       handleLinks: _handleLinksFor(table.id),
@@ -2804,6 +2974,7 @@ class _Look {
     required this.selectionColor,
     required this.showCaret,
     required this.selectedImage,
+    required this.caret,
   });
 
   final TextStyle style;
@@ -2819,6 +2990,10 @@ class _Look {
   /// The id of the image selected on its own (showing its controls).
   final String? selectedImage;
 
+  /// Where the caret is drawn: the selection's extent, or where dragged
+  /// content would drop.
+  final DocPosition caret;
+
   _Look copyWith({TextStyle? style}) => _Look(
     style: style ?? this.style,
     selection: selection,
@@ -2828,6 +3003,7 @@ class _Look {
     selectionColor: selectionColor,
     showCaret: showCaret,
     selectedImage: selectedImage,
+    caret: caret,
   );
 }
 

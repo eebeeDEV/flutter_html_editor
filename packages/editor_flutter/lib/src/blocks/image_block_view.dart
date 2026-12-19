@@ -94,12 +94,6 @@ class ImageBlockView extends StatefulWidget {
 
 class _ImageBlockViewState extends State<ImageBlockView> {
   final _overlay = OverlayPortalController();
-  final _link = LayerLink();
-
-  /// A zero-size point at the corner with the resize handle. The handle
-  /// follows this point rather than the image's corner, because a follower
-  /// doesn't notice when the image changes size, only when it moves.
-  final _cornerLink = LayerLink();
 
   /// Width while the resize handle is dragged.
   double? _dragWidth;
@@ -183,50 +177,40 @@ class _ImageBlockViewState extends State<ImageBlockView> {
     final caretOffset = widget.caretOffset;
     return _ImageBox(
       handleLinks: widget.handleLinks,
-      child: CompositedTransformTarget(
-        link: _link,
-        child: OverlayPortal(
-          controller: _overlay,
-          overlayChildBuilder: _controls,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              // The arrow, not the editor's text I-beam: clicking a picture
-              // selects it rather than placing the caret.
-              MouseRegion(cursor: SystemMouseCursors.basic, child: picture),
-              Positioned(
-                bottom: 0,
-                left: image.align.side == ImageAlign.right ? 0 : null,
-                right: image.align.side == ImageAlign.right ? null : 0,
-                child: CompositedTransformTarget(
-                  link: _cornerLink,
-                  child: const SizedBox.shrink(),
-                ),
-              ),
-              if (widget.highlighted)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: widget.selectionColor.withValues(
-                          alpha: widget.selectionColor.a * 0.5,
-                        ),
-                        border: Border.all(color: widget.caretColor, width: 2),
+      // Placed from the picture's position at layout, not with followers:
+      // the bar's tooltips can't be placed inside a follower.
+      child: OverlayPortal.overlayChildLayoutBuilder(
+        controller: _overlay,
+        overlayChildBuilder: _controls,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            // The arrow, not the editor's text I-beam: clicking a picture
+            // selects it rather than placing the caret.
+            MouseRegion(cursor: SystemMouseCursors.basic, child: picture),
+            if (widget.highlighted)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: widget.selectionColor.withValues(
+                        alpha: widget.selectionColor.a * 0.5,
                       ),
+                      border: Border.all(color: widget.caretColor, width: 2),
                     ),
                   ),
                 ),
-              if (caretOffset != null && widget.showCaret)
-                Positioned(
-                  top: 0,
-                  bottom: 0,
-                  left: caretOffset == 0 ? -RenderImageBlock.caretGap : null,
-                  right: caretOffset == 1 ? -RenderImageBlock.caretGap : null,
-                  width: RenderImageBlock.caretWidth,
-                  child: ColoredBox(color: widget.caretColor),
-                ),
-            ],
-          ),
+              ),
+            if (caretOffset != null && widget.showCaret)
+              Positioned(
+                top: 0,
+                bottom: 0,
+                left: caretOffset == 0 ? -RenderImageBlock.caretGap : null,
+                right: caretOffset == 1 ? -RenderImageBlock.caretGap : null,
+                width: RenderImageBlock.caretWidth,
+                child: ColoredBox(color: widget.caretColor),
+              ),
+          ],
         ),
       ),
     );
@@ -234,9 +218,22 @@ class _ImageBlockViewState extends State<ImageBlockView> {
 
   /// Resize handle at the bottom corner and the image bar above the image,
   /// in the overlay so they take clicks without moving the caret.
-  Widget _controls(BuildContext context) {
+  Widget _controls(BuildContext context, OverlayChildLayoutInfo info) {
     if (!widget.showControls) return const SizedBox.shrink();
     final align = widget.image.align;
+    final right = align.side == ImageAlign.right;
+    // The picture, in the overlay's coordinates.
+    final picture = MatrixUtils.transformRect(
+      info.childPaintTransform,
+      Offset.zero & info.childSize,
+    );
+    final handleReach = switch (defaultTargetPlatform) {
+      TargetPlatform.iOS || TargetPlatform.android => 15.0,
+      _ => 5.0,
+    };
+    // The handle's square and the area around it that takes the press.
+    final handleSize = 14 + 2 * handleReach;
+    final corner = right ? picture.bottomLeft : picture.bottomRight;
     return Stack(
       children: [
         // While resizing, the pointer stays the resize pointer even where
@@ -246,9 +243,9 @@ class _ImageBlockViewState extends State<ImageBlockView> {
           const Positioned.fill(
             child: MouseRegion(cursor: SystemMouseCursors.resizeLeftRight),
           ),
-        CompositedTransformFollower(
-          link: _cornerLink,
-          followerAnchor: Alignment.center,
+        Positioned(
+          left: corner.dx - handleSize / 2,
+          top: corner.dy - handleSize / 2,
           child: MouseRegion(
             // Left-right, not diagonal: dragging changes the width, and
             // diagonal resize pointers are missing on macOS and in some
@@ -263,10 +260,7 @@ class _ImageBlockViewState extends State<ImageBlockView> {
               // A larger invisible area around the small square, so it is
               // easy to grab: a finger's width on phones and tablets.
               child: Padding(
-                padding: EdgeInsets.all(switch (defaultTargetPlatform) {
-                  TargetPlatform.iOS || TargetPlatform.android => 15,
-                  _ => 5,
-                }),
+                padding: EdgeInsets.all(handleReach),
                 child: Container(
                   key: const ValueKey('image-resize-handle'),
                   width: 14,
@@ -281,16 +275,11 @@ class _ImageBlockViewState extends State<ImageBlockView> {
             ),
           ),
         ),
-        CompositedTransformFollower(
-          link: _link,
-          // Over the picture's outer corner, so it stays on screen.
-          targetAnchor: align.side == ImageAlign.right
-              ? Alignment.topRight
-              : Alignment.topLeft,
-          followerAnchor: align.side == ImageAlign.right
-              ? Alignment.bottomRight
-              : Alignment.bottomLeft,
-          offset: const Offset(0, -6),
+        // Over the picture's outer corner, so it stays on screen.
+        Positioned(
+          left: right ? null : picture.left,
+          right: right ? info.overlaySize.width - picture.right : null,
+          bottom: info.overlaySize.height - picture.top + 6,
           child: _ImageBar(
             align: align,
             onAlign: widget.onAlign,
