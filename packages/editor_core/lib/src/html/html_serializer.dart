@@ -10,7 +10,11 @@ import 'sanitize.dart';
 /// `<ul>`/`<ol>` rebuilt with proper nesting from the flat list items (a
 /// nested list goes inside the previous `<li>`), `<img>` and `<table>`.
 ///
-/// Inline: `<a href>`, `<strong>`, `<em>`, `<u>`, `<s>`, `<code>`. Marks are
+/// Blocks that are not left-aligned get `style="text-align: …"` (code
+/// blocks stay left-aligned).
+///
+/// Inline: `<a href>`, `<strong>`, `<em>`, `<u>`, `<s>`, `<code>`, and
+/// `<span style>` for fonts, text colour and highlight. Marks are
 /// nested in a fixed order (link outermost) and tags are reused across
 /// neighbouring runs, so "**bold *both***" becomes
 /// `<strong>bold <em>both</em></strong>`. All text and attributes are
@@ -60,16 +64,17 @@ void _writeBlocks(StringBuffer out, List<Block> blocks) {
       case ParagraphBlock(:final type, :final indent, :final content):
         if (type != group) closeGroup();
         if (!type.isList) closeLists(0);
+        final align = _alignStyle(block.format.alignment);
         switch (type) {
           case BlockType.paragraph:
-            out.write('<p>${_inline(content)}</p>\n');
+            out.write('<p$align>${_inline(content)}</p>\n');
           case BlockType.heading1 || BlockType.heading2 || BlockType.heading3:
             final level = type.index - BlockType.heading1.index + 1;
-            out.write('<h$level>${_inline(content)}</h$level>\n');
+            out.write('<h$level$align>${_inline(content)}</h$level>\n');
           case BlockType.quote:
             if (group == null) out.write('<blockquote>');
             group = type;
-            out.write('<p>${_inline(content)}</p>');
+            out.write('<p$align>${_inline(content)}</p>');
           case BlockType.codeBlock:
             if (group == null) {
               out.write('<pre><code>');
@@ -105,7 +110,7 @@ void _writeBlocks(StringBuffer out, List<Block> blocks) {
               out.write('<$tag>');
               lists.add(_OpenList(tag));
             }
-            out.write('<li>${_inline(content)}');
+            out.write('<li$align>${_inline(content)}');
             lists.last.itemOpen = true;
         }
     }
@@ -113,6 +118,11 @@ void _writeBlocks(StringBuffer out, List<Block> blocks) {
   closeGroup();
   closeLists(0);
 }
+
+/// ` style="text-align: …"`, or nothing for left.
+String _alignStyle(BlockAlignment alignment) => alignment == BlockAlignment.left
+    ? ''
+    : ' style="text-align: ${alignment.name}"';
 
 class _OpenList {
   _OpenList(this.tag);
@@ -136,6 +146,8 @@ const _markOrder = [
   MarkType.link,
   MarkType.fontFamily,
   MarkType.fontSize,
+  MarkType.textColor,
+  MarkType.highlight,
   MarkType.bold,
   MarkType.italic,
   MarkType.underline,
@@ -176,6 +188,9 @@ String _openTag(Mark mark) => switch (mark.type) {
     '<span style="font-family: ${escapeHtmlAttribute(cssFontFamily(mark.fontFamily!))}">',
   MarkType.fontSize =>
     '<span style="font-size: ${formatCssPx(mark.fontSize!)}">',
+  MarkType.textColor => '<span style="color: ${formatCssColor(mark.rgb!)}">',
+  MarkType.highlight =>
+    '<span style="background-color: ${formatCssColor(mark.rgb!)}">',
   _ => '<${_tagName(mark.type)}>',
 };
 
@@ -188,7 +203,10 @@ String _tagName(MarkType type) => switch (type) {
   MarkType.underline => 'u',
   MarkType.strikethrough => 's',
   MarkType.code => 'code',
-  MarkType.fontFamily || MarkType.fontSize => 'span',
+  MarkType.fontFamily ||
+  MarkType.fontSize ||
+  MarkType.textColor ||
+  MarkType.highlight => 'span',
 };
 
 String escapeHtmlText(String text) => text
@@ -206,10 +224,19 @@ String escapeHtmlAttribute(String text) =>
 /// paragraph is written as just its text; other cells hold block HTML
 /// (`<p>`, `<img>`, lists, ...).
 void _writeTable(StringBuffer out, TableBlock table) {
-  void row(List<TableBlockCell> cells, String tag) {
+  void row(int r, String tag) {
     out.write('<tr>');
-    for (final cell in cells) {
-      out.write('<$tag>${_cellHtml(cell)}</$tag>');
+    for (final (c, cell) in table.cellsInRow(r)) {
+      // A cell merged across rows is written in its first row only.
+      if (table.ownerOf(r, c).$1 != r) continue;
+      final spans =
+          '${cell.rowSpan > 1 ? ' rowspan="${cell.rowSpan}"' : ''}'
+          '${cell.columnSpan > 1 ? ' colspan="${cell.columnSpan}"' : ''}';
+      final background = cell.background;
+      final style = background == null
+          ? ''
+          : ' style="background-color: ${formatCssColor(background)}"';
+      out.write('<$tag$spans$style>${_cellHtml(cell)}</$tag>');
     }
     out.write('</tr>\n');
   }
@@ -219,23 +246,30 @@ void _writeTable(StringBuffer out, TableBlock table) {
     out.write('<table>\n');
   } else {
     // Widths in pixels: the table's, and each column's in a <colgroup>.
-    out.write('<table style="width: ${formatCssPx(table.width!)}">\n<colgroup>');
+    out.write(
+      '<table style="width: ${formatCssPx(table.width!)}">\n<colgroup>',
+    );
     for (final width in widths) {
       out.write('<col style="width: ${formatCssPx(width)}">');
     }
     out.write('</colgroup>\n');
   }
-  var body = table.rows;
+  var bodyStart = 0;
   if (table.headerRow) {
-    out.write('<thead>\n');
-    row(table.rows.first, 'th');
-    out.write('</thead>\n');
-    body = body.sublist(1);
+    // A row span can't reach from <thead> into <tbody>: then the header
+    // row is just a row of <th> in the body.
+    final headSpans = table.cellsInRow(0).any((entry) => entry.$2.rowSpan > 1);
+    if (!headSpans) {
+      out.write('<thead>\n');
+      row(0, 'th');
+      out.write('</thead>\n');
+      bodyStart = 1;
+    }
   }
-  if (body.isNotEmpty) {
+  if (bodyStart < table.rowCount) {
     out.write('<tbody>\n');
-    for (final cells in body) {
-      row(cells, 'td');
+    for (var r = bodyStart; r < table.rowCount; r++) {
+      row(r, table.headerRow && r == 0 ? 'th' : 'td');
     }
     out.write('</tbody>\n');
   }
@@ -258,7 +292,8 @@ String _cellHtml(TableBlockCell cell) {
 String _imageHtml(ImageBlock image) {
   final style = switch (image.align) {
     ImageAlign.left => 'display: block',
-    ImageAlign.center => 'display: block; margin-left: auto; margin-right: auto',
+    ImageAlign.center =>
+      'display: block; margin-left: auto; margin-right: auto',
     ImageAlign.right => 'display: block; margin-left: auto',
   };
   final width = image.width;

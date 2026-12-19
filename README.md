@@ -63,9 +63,14 @@ to it.
    (thead/tbody/th, `<colgroup>` widths, colspan padded, nested tables
    flattened)
 7. ✅ Clipboard and touch: Cmd/Ctrl+C/X/V and a right-click menu (Cut,
-   Copy, Paste, Select all); copying puts plain text on the system
-   clipboard and pasting it back into an editor keeps formatting, pictures
-   and tables (selected cells paste as a table). Word, line and document
+   Copy, Paste, Select all). Copying puts plain text and HTML on the
+   system clipboard, so mail, office suites and browsers keep the
+   formatting; pasting HTML from them (Google Docs, Word, web pages) goes
+   through the HTML parser, which keeps what the editor supports and drops
+   anything unsafe. Between editors, formatting, pictures and tables come
+   back exactly (selected cells paste as a table). The HTML clipboard is a
+   small plugin in `editor_flutter` (`RichClipboard`): native code for
+   macOS, iOS and Android, the browser's clipboard events on the web. Word, line and document
    movement and deletion the way each platform does it (Alt or Ctrl+arrows,
    Cmd+arrows, Home/End, Ctrl+Home/End, Alt/Cmd/Ctrl+Backspace). Touch:
    long press selects a word, double tap a word, triple tap the paragraph;
@@ -74,6 +79,32 @@ to it.
    joins it to the one before. On phones the toolbar has a button to
    collapse it to one row that scrolls sideways, and one to hide the
    keyboard; the caret stays in view when the keyboard opens.
+8. ✅ Colours and alignment: text colour and highlight marks
+   (`Mark.textColor`, `Mark.highlight`, 0xRRGGBB) with swatch pickers in
+   the toolbar (`textColors`, `highlightColors`); paragraph alignment
+   (left, center, right, justify) in `BlockFormat.alignment`, from the
+   toolbar's alignment menu or Cmd/Ctrl+Shift+L/E/R/J, kept when a block
+   changes type or indent. HTML: `<span style="color / background-color">`
+   and `style="text-align"` out; in, also `<font color>`, `<mark>`, the
+   `background` shorthand, `rgb()`/named colours and class rules. Black
+   text and white backgrounds in pasted HTML count as no colour (Google
+   Docs sets them on everything).
+9. ✅ Merged table cells: `TableBlockCell.rowSpan` and `columnSpan`. The
+   cells a merged cell covers stay in the grid (rows stay rectangular)
+   but are hidden: they hold no positions, and `TableBlock.cells` skips
+   them. Merge cells and Split cell in the table menu (`Editor.mergeCells`,
+   `splitCells`); merging joins the cells' contents. Selections, Tab,
+   arrow keys and inserting or deleting rows and columns work around
+   merged cells, and copying cells keeps them. HTML `rowspan` and
+   `colspan` in and out, placed the way browsers do. The table is drawn
+   by its own grid render object, since Flutter's `Table` has no spans.
+10. ✅ Cell colours: `TableBlockCell.background` (0xRRGGBB), set for the
+    caret's cell or the selected cells from the table menu's Cell colour
+    swatches (`Editor.setCellBackground`, `EditorToolbar.cellColors`).
+    Kept when cells are emptied, merged (the first cell's colour), split
+    (the freed cells share it) and copied. HTML: `background-color` on
+    `<td>`/`<th>`; in, also `bgcolor`, the `background` shorthand, class
+    rules and a row's colour for its cells; white counts as none.
 
 ## Known gaps
 
@@ -81,10 +112,16 @@ to it.
 - Touch: no handle for a collapsed caret (tap to move it); dragging a
   handle does not scroll the editor; resizing pictures and table columns
   is easiest with a mouse.
-- Rich paste only works between editors in the same app: other apps get
-  (and give) plain text. No HTML on the system clipboard yet.
-- On the web, pasting goes through the browser (Cmd/Ctrl+V); the menu's
-  Paste asks the browser to read the clipboard, which it may refuse.
+- Windows and Linux have no native clipboard code yet: they copy and
+  paste plain text (rich paste still works between editors in the app).
+- On the web, Cmd/Ctrl+C/X/V carry HTML through the browser's clipboard
+  events; the menu's Copy and Paste ask the browser's clipboard API
+  instead, which may ask for permission or fall back to plain text.
+- In the iOS Simulator, text copied on the Mac arrives as plain text:
+  the simulator's clipboard sync only passes plain text. Copies made
+  inside iOS (or on a real device) keep their formatting.
+- Pasted HTML that starts with a paragraph joins it to the one at the
+  caret (as typed text would); a pasted heading's level is then lost.
 - Word movement treats letters, digits and `_` as word characters; it does
   not use the platform's word-break rules (for example for Thai or
   Japanese). Line keys use the text layout.
@@ -92,7 +129,9 @@ to it.
   as one character; surrogate pairs are.
 - IME composition steps are recorded in undo history individually.
 - Up/down and hit-testing only see paragraphs currently laid out by the list.
-- Tables: no merged cells or cell styling; no tables inside tables;
+- Code blocks are always left-aligned. Colours are plain RGB: no
+  transparency, and the default text colour follows the editor's style.
+- Tables: no cell borders, padding or vertical alignment settings; no tables inside tables;
   tables are written as plain HTML without borders. Column widths are
   pixels: percentage widths in loaded HTML only count when the table has
   a pixel width. Lists inside quotes are

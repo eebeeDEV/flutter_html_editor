@@ -1,6 +1,8 @@
 import 'block.dart';
 import 'document.dart';
 import 'history.dart';
+import 'html/html_parser.dart';
+import 'html/html_serializer.dart';
 import 'inline_text.dart';
 import 'operation.dart';
 import 'position.dart';
@@ -166,7 +168,7 @@ class Editor {
       target = cell.row == 0
           ? DocPosition(table.id, 0)
           : _clampedIn(
-              table.cellAt(cell.row - 1, cell.column).blocks.last,
+              table.cellShownAt(cell.row - 1, cell.column).blocks.last,
               extent.offset,
             );
     } else {
@@ -188,10 +190,12 @@ class Editor {
       target = _clampedIn(siblings[k + 1], extent.offset);
     } else if (cell != null) {
       final table = _document.blocks[cell.tableIndex] as TableBlock;
-      target = cell.row == table.rowCount - 1
+      // Below a merged cell: the row after its last.
+      final below = cell.row + table.cellAt(cell.row, cell.column).rowSpan;
+      target = below >= table.rowCount
           ? DocPosition(table.id, 1)
           : _clampedIn(
-              table.cellAt(cell.row + 1, cell.column).blocks.first,
+              table.cellShownAt(below, cell.column).blocks.first,
               extent.offset,
             );
     } else {
@@ -296,19 +300,21 @@ class Editor {
   /// One paragraph per row of [table], its cells' text separated by spaces
   /// (images dropped).
   static List<ParagraphBlock> _tableAsLines(TableBlock table) => [
-    for (final row in table.rows)
+    for (var r = 0; r < table.rowCount; r++)
       ParagraphBlock(
         id: 'line',
-        content: [
-          for (final cell in row)
-            for (final block in cell.blocks)
-              if (block is ParagraphBlock && block.content.isNotEmpty)
-                block.content,
-        ].fold<InlineText>(
-          InlineText.empty,
-          (line, text) =>
-              line.isEmpty ? text : line + InlineText.plain(' ') + text,
-        ),
+        content:
+            [
+              for (var c = 0; c < table.columnCount; c++)
+                if (!table.isCovered(r, c))
+                  for (final block in table.cellAt(r, c).blocks)
+                    if (block is ParagraphBlock && block.content.isNotEmpty)
+                      block.content,
+            ].fold<InlineText>(
+              InlineText.empty,
+              (line, text) =>
+                  line.isEmpty ? text : line + InlineText.plain(' ') + text,
+            ),
       ),
   ];
 
@@ -332,6 +338,9 @@ class Editor {
               TableBlockCell(
                 id: _newBlockId(),
                 blocks: [for (final b in cell.blocks) _withNewIds(b)],
+                rowSpan: cell.rowSpan,
+                columnSpan: cell.columnSpan,
+                background: cell.background,
               ),
           ],
       ],
@@ -460,7 +469,131 @@ class Editor {
     final cell = selectedCell;
     if (cell == null) return null;
     final table = _document.blocks[cell.tableIndex] as TableBlock;
-    return CellRange(table, cell.row, cell.row, cell.column, cell.column);
+    return CellRange.around(
+      table,
+      cell.row,
+      cell.row,
+      cell.column,
+      cell.column,
+    );
+  }
+
+  /// Whether the selection covers more than one table cell, so
+  /// [mergeCells] can join them.
+  bool get canMergeCells {
+    final cells = _document.cellRange(_selection);
+    return cells != null && !cells.isSingleCell;
+  }
+
+  /// Whether the caret's cell, or a selected cell, is merged, so
+  /// [splitCells] can undo it.
+  bool get canSplitCells =>
+      _activeCells?.cells.any((cell) => cell.isMerged) ?? false;
+
+  /// Joins the selected cells (a rectangle, grown to hold merged cells
+  /// whole) into one. Their contents go into it one after the other,
+  /// empty cells left out. The caret goes to the start of the merged cell.
+  /// One undo step.
+  void mergeCells() {
+    final range = _document.cellRange(_selection);
+    if (range == null || range.isSingleCell) return;
+    final table = range.table;
+    final filled = range.cells.where((cell) => !cell.isEmpty).toList();
+    final first = table.cellAt(range.firstRow, range.firstColumn);
+    final merged = first.copyWith(
+      blocks: filled.isEmpty
+          ? first.blocks
+          : [for (final cell in filled) ...cell.blocks],
+      rowSpan: range.lastRow - range.firstRow + 1,
+      columnSpan: range.lastColumn - range.firstColumn + 1,
+    );
+    final after = table.copyWith(
+      rows: [
+        for (var r = 0; r < table.rowCount; r++)
+          [
+            for (var c = 0; c < table.columnCount; c++)
+              if (r == range.firstRow && c == range.firstColumn)
+                merged
+              else if (range.contains(r, c))
+                // Hidden under the merged cell; its blocks may have moved
+                // there, so it gets a new empty paragraph.
+                TableBlockCell.empty(
+                  id: table.cellAt(r, c).id,
+                  paragraphId: _newBlockId(),
+                )
+              else
+                table.cellAt(r, c),
+          ],
+      ],
+    );
+    _replaceTable(
+      table,
+      after,
+      DocSelection.collapsed(DocPosition(merged.blocks.first.id, 0)),
+    );
+  }
+
+  /// The background colour (0xRRGGBB) of the caret's cell, or of all the
+  /// selected cells when they share one; null for none, or when they
+  /// differ, or outside a table.
+  int? get cellBackground {
+    final cells = _activeCells?.cells.map((cell) => cell.background).toSet();
+    return cells != null && cells.length == 1 ? cells.single : null;
+  }
+
+  /// Gives the caret's cell, or every selected cell, the background colour
+  /// [rgb] (0xRRGGBB), or with null removes it. One undo step; the
+  /// selection stays. Does nothing outside a table.
+  void setCellBackground(int? rgb) {
+    final range = _activeCells;
+    if (range == null) return;
+    final table = range.table;
+    final after = table.copyWith(
+      rows: [
+        for (var r = 0; r < table.rowCount; r++)
+          [
+            for (var c = 0; c < table.columnCount; c++)
+              range.contains(r, c) && !table.isCovered(r, c)
+                  ? table
+                        .cellAt(r, c)
+                        .copyWith(background: rgb, clearBackground: rgb == null)
+                  : table.cellAt(r, c),
+          ],
+      ],
+    );
+    if (after == table) return;
+    _replaceTable(table, after, _selection);
+  }
+
+  /// Splits the caret's merged cell (or every merged cell in the selected
+  /// ones) back into single cells. Its content stays in the top-left one;
+  /// the others are empty. One undo step; the selection stays.
+  void splitCells() {
+    final range = _activeCells;
+    if (range == null) return;
+    final table = range.table;
+    TableBlockCell split(int r, int c) {
+      final cell = table.cellAt(r, c);
+      if (!range.contains(r, c)) return cell;
+      if (cell.isMerged) return cell.copyWith(rowSpan: 1, columnSpan: 1);
+      // A freed cell takes the merged cell's colour.
+      final owner = table.cellShownAt(r, c);
+      return table.isCovered(r, c) && owner.isMerged
+          ? cell.copyWith(
+              background: owner.background,
+              clearBackground: owner.background == null,
+            )
+          : cell;
+    }
+
+    final after = table.copyWith(
+      rows: [
+        for (var r = 0; r < table.rowCount; r++)
+          [for (var c = 0; c < table.columnCount; c++) split(r, c)],
+      ],
+    );
+    if (after == table) return;
+    _replaceTable(table, after, _selection);
   }
 
   /// Adds an empty row above the selected cells, or below them with
@@ -470,11 +603,13 @@ class Editor {
     if (cells == null) return;
     final table = cells.table;
     final at = below ? cells.lastRow + 1 : cells.firstRow;
-    final rows = [...table.rows];
-    rows.insert(at, [
-      for (var c = 0; c < table.columnCount; c++) _newCell(),
-    ]);
-    _replaceTable(table, table.copyWith(rows: rows), _selection);
+    _replaceTable(
+      table,
+      table.withRowAt(at, [
+        for (var c = 0; c < table.columnCount; c++) _newCell(),
+      ]),
+      _selection,
+    );
   }
 
   /// Adds an empty column left of the selected cells, or right of them
@@ -498,13 +633,9 @@ class Editor {
     }
     _replaceTable(
       table,
-      table.copyWith(
-        rows: [
-          for (final row in table.rows)
-            [...row.take(at), _newCell(), ...row.skip(at)],
-        ],
-        columnWidths: newWidths,
-      ),
+      table.withColumnAt(at, [
+        for (var r = 0; r < table.rowCount; r++) _newCell(),
+      ], columnWidths: newWidths),
       _selection,
     );
   }
@@ -535,20 +666,22 @@ class Editor {
     final table = cells.table;
     final kept = [
       for (var r = 0; r < table.rowCount; r++)
-        if (r < cells.firstRow || r > cells.lastRow) table.rows[r],
+        if (r < cells.firstRow || r > cells.lastRow) r,
     ];
     if (kept.isEmpty) return deleteTable();
     // The header row stays a header only if it wasn't deleted.
-    final after = table.copyWith(
-      rows: kept,
-      headerRow: table.headerRow && cells.firstRow > 0,
-    );
+    final after = table
+        .pick(kept, [for (var c = 0; c < table.columnCount; c++) c])
+        .copyWith(headerRow: table.headerRow && cells.firstRow > 0);
     final row = cells.firstRow.clamp(0, kept.length - 1);
     _replaceTable(
       table,
       after,
       DocSelection.collapsed(
-        DocPosition(after.cellAt(row, cells.firstColumn).blocks.first.id, 0),
+        DocPosition(
+          after.cellShownAt(row, cells.firstColumn).blocks.first.id,
+          0,
+        ),
       ),
     );
   }
@@ -561,30 +694,23 @@ class Editor {
     final table = cells.table;
     final count = cells.lastColumn - cells.firstColumn + 1;
     if (count == table.columnCount) return deleteTable();
-    bool kept(int c) => c < cells.firstColumn || c > cells.lastColumn;
-    final widths = table.columnWidths;
-    final after = table.copyWith(
-      rows: [
-        for (final row in table.rows)
-          [
-            for (var c = 0; c < row.length; c++)
-              if (kept(c)) row[c],
-          ],
+    // The table gets narrower by the deleted columns' widths.
+    final after = table.pick(
+      [for (var r = 0; r < table.rowCount; r++) r],
+      [
+        for (var c = 0; c < table.columnCount; c++)
+          if (c < cells.firstColumn || c > cells.lastColumn) c,
       ],
-      // The table gets narrower by the deleted columns' widths.
-      columnWidths: widths == null
-          ? null
-          : [
-              for (var c = 0; c < widths.length; c++)
-                if (kept(c)) widths[c],
-            ],
     );
     final column = cells.firstColumn.clamp(0, after.columnCount - 1);
     _replaceTable(
       table,
       after,
       DocSelection.collapsed(
-        DocPosition(after.cellAt(cells.firstRow, column).blocks.first.id, 0),
+        DocPosition(
+          after.cellShownAt(cells.firstRow, column).blocks.first.id,
+          0,
+        ),
       ),
     );
   }
@@ -616,18 +742,16 @@ class Editor {
     final cell = selectedCell;
     if (cell == null) return false;
     var table = _document.blocks[cell.tableIndex] as TableBlock;
-    if (cell.row == table.rowCount - 1 &&
-        cell.column == table.columnCount - 1) {
+    final shown = table.cells.toList();
+    final i = shown.indexOf(table.cellAt(cell.row, cell.column));
+    if (i == shown.length - 1) {
       setSelection(DocSelection.collapsed(_selection.extent));
       insertTableRow(below: true);
       table = _document.blocks[cell.tableIndex] as TableBlock;
-      _selectCellText(table.cellAt(cell.row + 1, 0));
+      _selectCellText(table.cellShownAt(table.rowCount - 1, 0));
       return true;
     }
-    final next = cell.column + 1 < table.columnCount
-        ? table.cellAt(cell.row, cell.column + 1)
-        : table.cellAt(cell.row + 1, 0);
-    _selectCellText(next);
+    _selectCellText(shown[i + 1]);
     return true;
   }
 
@@ -637,14 +761,9 @@ class Editor {
     final cell = selectedCell;
     if (cell == null) return false;
     final table = _document.blocks[cell.tableIndex] as TableBlock;
-    if (cell.row == 0 && cell.column == 0) {
-      _selectCellText(table.cellAt(0, 0));
-      return true;
-    }
-    final previous = cell.column > 0
-        ? table.cellAt(cell.row, cell.column - 1)
-        : table.cellAt(cell.row - 1, table.columnCount - 1);
-    _selectCellText(previous);
+    final shown = table.cells.toList();
+    final i = shown.indexOf(table.cellAt(cell.row, cell.column));
+    _selectCellText(shown[i == 0 ? 0 : i - 1]);
     return true;
   }
 
@@ -686,9 +805,7 @@ class Editor {
       final tx = _TransactionBuilder(this);
       final index = _document.indexInParent(current.id) + caret.offset;
       final line = ParagraphBlock(id: _newBlockId());
-      tx.add(
-        InsertBlock(index, line, cellId: _document.parentOf(current.id)),
-      );
+      tx.add(InsertBlock(index, line, cellId: _document.parentOf(current.id)));
       tx.commit(
         caret.offset == 0
             ? _selection
@@ -702,11 +819,11 @@ class Editor {
     final format = block.format;
     final BlockFormat target;
     if (format.type.isList && format.indent > 0) {
-      target = BlockFormat(format.type, format.indent - 1);
+      target = format.copyWith(indent: format.indent - 1);
     } else if (format.type.isList ||
         format.type == BlockType.quote ||
         format.type == BlockType.codeBlock) {
-      target = BlockFormat.paragraph;
+      target = format.copyWith(type: BlockType.paragraph, indent: 0);
     } else {
       return false;
     }
@@ -719,7 +836,7 @@ class Editor {
   BlockFormat? _formatAfterSplit(_TransactionBuilder tx, DocPosition at) {
     final block = tx.document.paragraph(at.blockId);
     return block.type.isHeading && at.offset == block.length
-        ? BlockFormat.paragraph
+        ? block.format.copyWith(type: BlockType.paragraph)
         : null;
   }
 
@@ -739,13 +856,19 @@ class Editor {
   void _applyMarkdownShortcut() {
     final caret = _selection.extent;
     final block = _document.paragraph(caret.blockId);
-    if (block.format != BlockFormat.paragraph) return;
+    if (block.type != BlockType.paragraph) return;
     final prefix = block.text.substring(0, caret.offset);
     final format = _markdownPrefixes[prefix];
     if (format == null) return;
     final tx = _TransactionBuilder(this);
     tx.add(DeleteText(block.id, 0, block.content.slice(0, caret.offset)));
-    tx.add(SetBlockFormat(block.id, block.format, format));
+    tx.add(
+      SetBlockFormat(
+        block.id,
+        block.format,
+        format.copyWith(alignment: block.format.alignment),
+      ),
+    );
     tx.commit(DocSelection.collapsed(DocPosition(block.id, 0)), EditKind.other);
   }
 
@@ -778,10 +901,10 @@ class Editor {
       );
       return;
     }
-    if (block.format != BlockFormat.paragraph) {
+    if (block.type != BlockType.paragraph) {
       final target = block.type.isList && block.indent > 0
-          ? BlockFormat(block.type, block.indent - 1)
-          : BlockFormat.paragraph;
+          ? block.format.copyWith(indent: block.indent - 1)
+          : block.format.copyWith(type: BlockType.paragraph, indent: 0);
       tx.add(SetBlockFormat(block.id, block.format, target));
       tx.commit(_selection, EditKind.other);
       return;
@@ -897,20 +1020,36 @@ class Editor {
     return content.isEmpty ? '' : Document(content).toPlainText();
   }
 
-  /// The selected cells as a table of their own.
-  static TableBlock _cellsAsTable(CellRange cells) {
-    final table = cells.table;
-    final widths = table.columnWidths;
-    return TableBlock(
-      id: table.id,
-      headerRow: table.headerRow && cells.firstRow == 0,
-      columnWidths: widths?.sublist(cells.firstColumn, cells.lastColumn + 1),
-      rows: [
-        for (var r = cells.firstRow; r <= cells.lastRow; r++)
-          table.rows[r].sublist(cells.firstColumn, cells.lastColumn + 1),
-      ],
-    );
+  /// The selection as HTML, for other apps (see [serializeHtml]). Empty
+  /// for a collapsed selection.
+  String get selectedHtml {
+    final content = selectedContent;
+    return content.isEmpty ? '' : serializeHtml(Document(content));
   }
+
+  /// Pastes [html] (from another app, a web page, an office suite) at the
+  /// selection, as one undo step. It goes through [parseHtml], which keeps
+  /// only what the editor supports and drops anything unsafe. HTML with no
+  /// content (just markup or white space) changes nothing and returns
+  /// false.
+  bool insertHtml(String html) {
+    final blocks = parseHtml(html).blocks;
+    final empty =
+        blocks.length == 1 &&
+        blocks.single is ParagraphBlock &&
+        (blocks.single as ParagraphBlock).content.isEmpty;
+    if (empty) return false;
+    insertContent(blocks);
+    return true;
+  }
+
+  /// The selected cells as a table of their own.
+  static TableBlock _cellsAsTable(CellRange cells) => cells.table
+      .pick(
+        [for (var r = cells.firstRow; r <= cells.lastRow; r++) r],
+        [for (var c = cells.firstColumn; c <= cells.lastColumn; c++) c],
+      )
+      .copyWith(headerRow: cells.table.headerRow && cells.firstRow == 0);
 
   /// Backspace just before an image or table ([direction] -1) or Delete
   /// just after one (+1): an empty line on that side is removed; another
@@ -974,7 +1113,7 @@ class Editor {
         tx.add(MergeBlocks(block.id, next.id, block.length, next.format));
         tx.commit(DocSelection.collapsed(caret), EditKind.other);
       case ImageBlock() || TableBlock():
-        if (block.content.isEmpty && block.format == BlockFormat.paragraph) {
+        if (block.content.isEmpty && block.type == BlockType.paragraph) {
           // An empty line before an image or table: remove the line.
           tx.add(
             RemoveBlock(index, block, cellId: _document.parentOf(block.id)),
@@ -1037,14 +1176,37 @@ class Editor {
     final tx = _TransactionBuilder(this);
     for (final block in blocks) {
       final target = toggleOff
-          ? BlockFormat.paragraph
-          : BlockFormat(
-              type,
-              type.isList && block.type.isList ? block.indent : 0,
+          ? block.format.copyWith(type: BlockType.paragraph, indent: 0)
+          : block.format.copyWith(
+              type: type,
+              indent: type.isList && block.type.isList ? block.indent : 0,
             );
       if (target != block.format) {
         tx.add(SetBlockFormat(block.id, block.format, target));
       }
+    }
+    tx.commit(_selection, EditKind.other);
+  }
+
+  /// The alignment shared by every selected text block, or null when they
+  /// differ (or only pictures are selected). Drives the alignment buttons.
+  BlockAlignment? get alignment {
+    final alignments = selectedBlocks.map((b) => b.format.alignment).toSet();
+    return alignments.length == 1 ? alignments.single : null;
+  }
+
+  /// Aligns every selected text block (also in selected table cells).
+  void setAlignment(BlockAlignment alignment) {
+    final tx = _TransactionBuilder(this);
+    for (final block in selectedBlocks) {
+      if (block.format.alignment == alignment) continue;
+      tx.add(
+        SetBlockFormat(
+          block.id,
+          block.format,
+          block.format.copyWith(alignment: alignment),
+        ),
+      );
     }
     tx.commit(_selection, EditKind.other);
   }
@@ -1067,7 +1229,7 @@ class Editor {
           SetBlockFormat(
             block.id,
             block.format,
-            BlockFormat(block.type, indent),
+            block.format.copyWith(indent: indent),
           ),
         );
       }
@@ -1411,8 +1573,7 @@ class Editor {
     });
   }
 
-  static DocPosition _endOf(Block block) =>
-      DocPosition(block.id, block.length);
+  static DocPosition _endOf(Block block) => DocPosition(block.id, block.length);
 
   /// The position one step before [p]: the previous character, the end of
   /// the previous block (in the same cell, else in the previous cell), ...
@@ -1434,9 +1595,10 @@ class Editor {
     final cell = _document.cellLocation(p.blockId);
     if (cell == null) return null;
     final table = _document.blocks[cell.tableIndex] as TableBlock;
-    final ordinal = cell.row * table.columnCount + cell.column;
+    final shown = table.cells.toList();
+    final ordinal = shown.indexOf(table.cellAt(cell.row, cell.column));
     if (ordinal == 0) return DocPosition(table.id, 0);
-    return _endOf(table.cells.elementAt(ordinal - 1).blocks.last);
+    return _endOf(shown[ordinal - 1].blocks.last);
   }
 
   /// Mirror of [_positionBefore].
@@ -1458,11 +1620,10 @@ class Editor {
     final cell = _document.cellLocation(p.blockId);
     if (cell == null) return null;
     final table = _document.blocks[cell.tableIndex] as TableBlock;
-    final ordinal = cell.row * table.columnCount + cell.column;
-    if (ordinal == table.rowCount * table.columnCount - 1) {
-      return DocPosition(table.id, 1);
-    }
-    return DocPosition(table.cells.elementAt(ordinal + 1).blocks.first.id, 0);
+    final shown = table.cells.toList();
+    final ordinal = shown.indexOf(table.cellAt(cell.row, cell.column));
+    if (ordinal == shown.length - 1) return DocPosition(table.id, 1);
+    return DocPosition(shown[ordinal + 1].blocks.first.id, 0);
   }
 }
 
@@ -1566,7 +1727,8 @@ class _TransactionBuilder {
         0,
       );
     }
-    if (_document.blockById(end.blockId) is! ParagraphBlock && end.offset == 0) {
+    if (_document.blockById(end.blockId) is! ParagraphBlock &&
+        end.offset == 0) {
       final siblings = _document.siblingsOf(end.blockId);
       final previous = siblings[_document.indexInParent(end.blockId) - 1];
       end = DocPosition(previous.id, previous.length);
@@ -1627,8 +1789,8 @@ class _TransactionBuilder {
     final table = cells.table;
     TableBlockCell emptied(TableBlockCell cell) {
       final first = cell.blocks.first;
-      return TableBlockCell(
-        id: cell.id,
+      // Spans and colour stay; only the content goes.
+      return cell.copyWith(
         blocks: [
           ParagraphBlock(
             id: first is ParagraphBlock ? first.id : _editor._newBlockId(),

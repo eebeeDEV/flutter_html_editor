@@ -89,6 +89,15 @@ class EditorStyles {
           if (!marks.contains(Mark.code)) family = mark.fontFamily;
         case MarkType.fontSize:
           size = mark.fontSize;
+        case MarkType.textColor || MarkType.highlight:
+          break; // Below: they win over link and code colours.
+      }
+    }
+    for (final mark in marks) {
+      if (mark.type == MarkType.textColor) {
+        color = Color(0xFF000000 | mark.rgb!);
+      } else if (mark.type == MarkType.highlight) {
+        background = Color(0xFF000000 | mark.rgb!);
       }
     }
     return TextStyle(

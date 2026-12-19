@@ -11,13 +11,16 @@ enum MarkType {
   link,
   fontFamily,
   fontSize,
+  textColor,
+  highlight,
 }
 
 /// Inline formatting applied to a run of text.
 ///
 /// Most marks are on/off ([bold], [italic], ...). [Mark.link],
-/// [Mark.fontFamily] and [Mark.fontSize] carry a value; a run can have only
-/// one of each type, so applying another font replaces the previous one.
+/// [Mark.fontFamily], [Mark.fontSize], [Mark.textColor] and [Mark.highlight]
+/// carry a value; a run can have only one of each type, so applying another
+/// font or colour replaces the previous one.
 final class Mark {
   const Mark._(this.type) : value = null;
 
@@ -33,6 +36,16 @@ final class Mark {
   /// Font size in logical pixels (CSS `px`).
   const Mark.fontSize(double size) : type = MarkType.fontSize, value = size;
 
+  /// Text colour as 0xRRGGBB (always opaque).
+  const Mark.textColor(int rgb)
+    : type = MarkType.textColor,
+      value = rgb & 0xFFFFFF;
+
+  /// Background (highlight) colour behind the text as 0xRRGGBB.
+  const Mark.highlight(int rgb)
+    : type = MarkType.highlight,
+      value = rgb & 0xFFFFFF;
+
   static const bold = Mark._(MarkType.bold);
   static const italic = Mark._(MarkType.italic);
   static const underline = Mark._(MarkType.underline);
@@ -41,7 +54,8 @@ final class Mark {
 
   final MarkType type;
 
-  /// The link target, font family or font size; null for on/off marks.
+  /// The link target, font family, font size or colour; null for on/off
+  /// marks.
   final Object? value;
 
   /// Link target, only for [MarkType.link].
@@ -53,6 +67,12 @@ final class Mark {
 
   /// Only for [MarkType.fontSize].
   double? get fontSize => type == MarkType.fontSize ? value as double : null;
+
+  /// The colour as 0xRRGGBB, only for [MarkType.textColor] and
+  /// [MarkType.highlight].
+  int? get rgb => type == MarkType.textColor || type == MarkType.highlight
+      ? value as int
+      : null;
 
   @override
   bool operator ==(Object other) =>

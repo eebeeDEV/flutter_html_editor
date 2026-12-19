@@ -19,6 +19,13 @@ String? clipboard;
 
 void fakeClipboard(WidgetTester tester) {
   clipboard = null;
+  // No native HTML clipboard (as on Windows or Linux): RichClipboard falls
+  // back to Flutter's plain-text clipboard below. (A channel nobody
+  // answers would wait forever in a widget test.)
+  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+    const MethodChannel('editor_flutter/clipboard'),
+    (call) async => throw MissingPluginException(),
+  );
   tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
     SystemChannels.platform,
     (call) async {
@@ -55,7 +62,8 @@ Future<void> pressShortcut(
   if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
   if (alt) await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
   if (meta) await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-  await tester.pump();
+  // Clipboard work is asynchronous (the plugin, then the fallback).
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -386,6 +394,96 @@ void main() {
       await tester.pumpWidget(app(controller));
       await tester.pump();
       expect(client(tester).currentTextEditingValue!.text, 'one');
+      debugDefaultTargetPlatformOverride = null;
+    });
+  });
+
+  group('HTML clipboard (native)', () {
+    const channel = MethodChannel('editor_flutter/clipboard');
+    late Map<String, String?> systemClipboard;
+
+    void fakePlugin(WidgetTester tester) {
+      systemClipboard = {};
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        switch (call.method) {
+          case 'write':
+            final args = (call.arguments as Map).cast<String, String?>();
+            systemClipboard = Map.of(args);
+            return null;
+          case 'read':
+            return systemClipboard;
+        }
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+    }
+
+    testWidgets('copy puts HTML on the clipboard for other apps', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      fakePlugin(tester);
+      final controller = EditorController.fromHtml(
+        '<h2>Plan</h2><p>step <b>one</b></p>',
+      );
+      await tester.pumpWidget(app(controller));
+      await tester.pump();
+      final ids = controller.document.blocks.map((b) => b.id).toList();
+      controller.editor.setSelection(sel(ids[0], 0, ids[1], 8));
+      await pressShortcut(tester, LogicalKeyboardKey.keyC, meta: true);
+      expect(systemClipboard['text'], 'Plan\nstep one');
+      expect(
+        systemClipboard['html'],
+        '<h2>Plan</h2>\n<p>step <strong>one</strong></p>\n',
+      );
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('paste of HTML from another app keeps its formatting', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      fakePlugin(tester);
+      final controller = EditorController.fromPlainText('');
+      await tester.pumpWidget(app(controller));
+      await tester.pump();
+      systemClipboard = {
+        'text': 'Title\nA bold word',
+        'html':
+            '<meta charset="utf-8"><h1>Title</h1>'
+            '<p>A <span style="font-weight:700">bold</span> word</p>',
+      };
+      await pressShortcut(tester, LogicalKeyboardKey.keyV, meta: true);
+      await tester.pumpAndSettle();
+      expect(
+        controller.toHtml(),
+        '<h1>Title</h1>\n<p>A <strong>bold</strong> word</p>\n',
+      );
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('HTML with nothing usable falls back to the plain text', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      fakePlugin(tester);
+      final controller = EditorController.fromPlainText('');
+      await tester.pumpWidget(app(controller));
+      await tester.pump();
+      systemClipboard = {
+        'text': 'plain',
+        'html': '<img src="javascript:alert(1)">',
+      };
+      await pressShortcut(tester, LogicalKeyboardKey.keyV, meta: true);
+      await tester.pumpAndSettle();
+      expect(controller.document.toPlainText(), 'plain');
       debugDefaultTargetPlatformOverride = null;
     });
   });

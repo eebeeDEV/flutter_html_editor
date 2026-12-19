@@ -43,6 +43,11 @@ at the start of a line, or use the toolbar:</p>
 if (ready) {
   ship();
 }</code></pre>
+<h2>Colours and alignment</h2>
+<p>Text can be <span style="color: #c62828">red</span>, <span style="color: #1565c0">blue</span> or <span style="background-color: #fff59d">highlighted</span>, with the two buttons after inline code.</p>
+<p style="text-align: center">This line is centered (Cmd/Ctrl+Shift+E).</p>
+<p style="text-align: right">This one is right-aligned (Cmd/Ctrl+Shift+R).</p>
+<p style="text-align: justify">Justified text spreads each full line across the width of the editor, so both edges line up neatly, like the columns in a newspaper or a printed book.</p>
 <h2>Images</h2>
 <p>Click a picture to select it: drag its corner to resize it, and use the bar
 above it to align, edit or delete it. Insert one with the image button.</p>
@@ -58,6 +63,9 @@ above it to align, edit or delete it. Insert one with the image button.</p>
     <tr><td>Link</td><td><code>Cmd/Ctrl+K</code></td><td><a href="https://flutter.dev">flutter.dev</a></td></tr>
     <tr><td>New paragraph</td><td>Enter</td><td>Stays inside the cell<br>like this</td></tr>
     <tr><td>Picture</td><td>Image button</td><td><p>Pictures fit in cells:</p><img src="$sampleImageSrc" alt="Hills" width="160"></td></tr>
+    <tr><td rowspan="2">Merged cells</td><td colspan="2">Select cells, then choose Merge cells in the table menu</td></tr>
+    <tr><td>Split cell</td><td>Gives the cells back</td></tr>
+    <tr><td>Cell colour</td><td style="background-color: #fff9c4">Table menu</td><td style="background-color: #c8e6c9">Any light colour</td></tr>
   </tbody>
 </table>
 <h3>Safety</h3>

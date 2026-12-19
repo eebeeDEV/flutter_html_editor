@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../block.dart';
 import '../document.dart';
 import '../inline_text.dart';
@@ -19,7 +21,11 @@ import 'sanitize.dart';
 ///   `code`/`kbd`/`samp`/`tt`, `a href`
 /// - inline `style` with `font-weight`, `font-style` and `text-decoration`,
 ///   which is how Google Docs and Word format pasted HTML (including
-///   `font-weight: normal` to cancel an outer `<b>`).
+///   `font-weight: normal` to cancel an outer `<b>`). Bold and italic in
+///   the `font` shorthand count too.
+/// - simple class rules (`.c` or `tag.c`) from `<style>` blocks, applied
+///   before the element's own `style`: how macOS and iOS write formatted
+///   text (converted from RTF) as HTML.
 /// - whitespace collapsing as browsers do, except inside `<pre>`.
 ///
 /// Dropped with their content: `script`, `style`, `head`, `template`,
@@ -39,11 +45,41 @@ import 'sanitize.dart';
 Document parseHtml(String html, {String Function()? newId}) {
   var next = 0;
   final ids = newId ?? () => 'h${next++}';
-  final builder = _DocumentBuilder(ids);
+  final builder = _DocumentBuilder(ids, _classStyles(html));
   for (final token in _tokenize(html)) {
     builder.add(token);
   }
   return builder.finish();
+}
+
+/// The declarations of `<style>` rules whose selector is a single class,
+/// with or without a tag (`.c`, `p.c`), by selector. Other rules are
+/// ignored: pasted HTML only needs what was set per element.
+Map<String, String> _classStyles(String html) {
+  final rules = <String, String>{};
+  final styles = RegExp(
+    r'<style\b[^>]*>(.*?)</style\s*>',
+    caseSensitive: false,
+    dotAll: true,
+  );
+  final rule = RegExp(r'([^{}]+)\{([^{}]*)\}');
+  final selector = RegExp(r'^[a-z0-9]*\.[\w-]+$');
+  for (final style in styles.allMatches(html)) {
+    final css = style
+        .group(1)!
+        .replaceAll(RegExp(r'/\*.*?\*/', dotAll: true), '');
+    for (final match in rule.allMatches(css)) {
+      for (final name in match.group(1)!.split(',')) {
+        final key = name.trim().toLowerCase();
+        if (!selector.hasMatch(key)) continue;
+        final previous = rules[key];
+        rules[key] = previous == null
+            ? match.group(2)!
+            : '$previous;${match.group(2)!}';
+      }
+    }
+  }
+  return rules;
 }
 
 // -----------------------------------------------------------------------------
@@ -287,11 +323,12 @@ class _InlineFrame {
 
 /// A table being read.
 class _TableBuild {
-  final List<List<TableBlockCell>> rows = [];
+  /// Each row's cells as written, with their `rowspan` and `colspan`.
+  final List<List<(TableBlockCell, int rowSpan, int columnSpan)>> rows = [];
 
   /// Per row: whether it is a header row (in `thead`, or all `th`).
   final List<bool> headerRows = [];
-  List<TableBlockCell>? row;
+  List<(TableBlockCell, int, int)>? row;
   bool rowAllHeaders = true;
   bool inHead = false;
 
@@ -299,6 +336,11 @@ class _TableBuild {
   List<Block>? cellBlocks;
   bool cellIsHeader = false;
   int cellColspan = 1;
+  int cellRowspan = 1;
+  int? cellBackground;
+
+  /// The open row's background, for its cells that have none of their own.
+  int? rowBackground;
 
   /// How many containers (lists, quotes, ...) were open when the cell
   /// started: those outside the table don't format the cell's text.
@@ -357,7 +399,26 @@ const _maxTableRows = 1000;
 const _maxTableColumns = 50;
 
 class _DocumentBuilder {
-  _DocumentBuilder(this._newId);
+  _DocumentBuilder(this._newId, this._classStyles);
+
+  /// Rules from `<style>` blocks, by `.class` or `tag.class`.
+  final Map<String, String> _classStyles;
+
+  /// An element's style: its classes' rules, then its own `style`.
+  String? _style(String tag, Map<String, String> attributes) {
+    final own = attributes['style'];
+    final classes = attributes['class'];
+    if (_classStyles.isEmpty || classes == null) return own;
+    final parts = [
+      for (final name in classes.toLowerCase().split(RegExp(r'\s+')))
+        if (name.isNotEmpty) ...[
+          ?_classStyles['.$name'],
+          ?_classStyles['$tag.$name'],
+        ],
+      ?own,
+    ];
+    return parts.isEmpty ? null : parts.join(';');
+  }
 
   /// Open tables (the innermost last); tables inside a cell only count in
   /// [_nestedTables].
@@ -384,7 +445,11 @@ class _DocumentBuilder {
 
   /// Open block elements with their `text-align` (or `align`), if any;
   /// a picture inside a centered paragraph is centered.
-  final List<(String, ImageAlign?)> _alignments = [];
+  final List<(String, BlockAlignment?)> _alignments = [];
+
+  /// The innermost open `text-align`, if any.
+  BlockAlignment? get _alignment =>
+      _alignments.reversed.map((a) => a.$2).nonNulls.firstOrNull;
 
   void _image(Map<String, String> attributes) {
     final src = sanitizeImageSrc(attributes['src'] ?? '');
@@ -399,8 +464,11 @@ class _DocumentBuilder {
         width: _imageWidth(attributes['width'] ?? style['width']),
         align:
             _imageAlign(attributes, style) ??
-            _alignments.reversed.map((a) => a.$2).nonNulls.firstOrNull ??
-            ImageAlign.left,
+            switch (_alignment) {
+              BlockAlignment.center => ImageAlign.center,
+              BlockAlignment.right => ImageAlign.right,
+              _ => ImageAlign.left,
+            },
       ),
     );
   }
@@ -454,15 +522,17 @@ class _DocumentBuilder {
   }
 
   /// `text-align` (or the old `align` attribute) of a block element.
-  static ImageAlign? _textAlign(Map<String, String> attributes) {
+  BlockAlignment? _textAlign(String tag, Map<String, String> attributes) {
     final value =
-        (_styleMap(attributes['style'])['text-align'] ?? attributes['align'])
+        (_styleMap(_style(tag, attributes))['text-align'] ??
+                attributes['align'])
             ?.trim()
             .toLowerCase();
     return switch (value) {
-      'left' || 'start' => ImageAlign.left,
-      'center' || 'middle' => ImageAlign.center,
-      'right' || 'end' => ImageAlign.right,
+      'left' || 'start' => BlockAlignment.left,
+      'center' || 'middle' => BlockAlignment.center,
+      'right' || 'end' => BlockAlignment.right,
+      'justify' => BlockAlignment.justify,
       _ => null,
     };
   }
@@ -518,14 +588,14 @@ class _DocumentBuilder {
     if (_blockElements.contains(name)) {
       _breakBlock();
       if (!_voidElements.contains(name) && !tag.selfClosing) {
-        _alignments.add((name, _textAlign(tag.attributes)));
+        _alignments.add((name, _textAlign(name, tag.attributes)));
       }
       if (_containerElements.contains(name)) _containers.add(name);
       if (name == 'pre') {
         _preDepth++;
         _atPreStart = true;
       }
-      final styled = _styleFrame(name, tag.attributes['style']);
+      final styled = _styleFrame(name, _style(name, tag.attributes));
       if (styled != null && !_voidElements.contains(name)) _inline.add(styled);
       return;
     }
@@ -568,8 +638,12 @@ class _DocumentBuilder {
           (attributes['face'] ?? '').split(',').first,
         );
         if (family != null) add.add(Mark.fontFamily(family));
+        final color = parseCssColor(attributes['color'] ?? '');
+        if (color != null && color != 0x000000) add.add(Mark.textColor(color));
+      case 'mark':
+        add.add(const Mark.highlight(0xFFFF00));
     }
-    final styled = _styleFrame(name, attributes['style']);
+    final styled = _styleFrame(name, _style(name, attributes));
     if (styled == null) {
       return add.isEmpty ? null : _InlineFrame(name, add: add);
     }
@@ -582,6 +656,30 @@ class _DocumentBuilder {
       },
       remove: styled.remove,
     );
+  }
+
+  /// A table cell's or row's background colour: from its style (or class
+  /// rules), else its `bgcolor`. White counts as none, as on the page.
+  int? _background(String tag, Map<String, String> attributes) {
+    final style = _styleMap(_style(tag, attributes));
+    final css = style['background-color'] ?? style['background'];
+    final color =
+        (css == null ? null : _firstColor(css)) ??
+        parseCssColor(attributes['bgcolor'] ?? '');
+    return color == 0xFFFFFF ? null : color;
+  }
+
+  /// The first colour in a CSS value such as the `background` shorthand.
+  static int? _firstColor(String value) {
+    final whole = parseCssColor(value);
+    if (whole != null) return whole;
+    for (final match in RegExp(
+      r'rgba?\([^)]*\)|#[0-9a-f]+|[a-z]+',
+    ).allMatches(value)) {
+      final color = parseCssColor(match[0]!);
+      if (color != null) return color;
+    }
+    return null;
   }
 
   /// Marks set or cancelled by a `style` attribute.
@@ -619,6 +717,35 @@ class _DocumentBuilder {
               add.add(Mark.fontFamily(family));
               break;
             }
+          }
+        case 'font':
+          // Only bold and italic: the shorthand's family and size are
+          // usually the source app's default font.
+          final words = value.split(RegExp(r'\s+'));
+          if (words.contains('bold') ||
+              words.any((w) => (int.tryParse(w) ?? 0) >= 600)) {
+            add.add(Mark.bold);
+          }
+          if (words.contains('italic') || words.contains('oblique')) {
+            add.add(Mark.italic);
+          }
+        case 'color':
+          // Black is how pages spell the default text colour (Google Docs
+          // sets it on everything), so it means no colour here.
+          final color = parseCssColor(value);
+          if (color == 0x000000) {
+            remove.add(MarkType.textColor);
+          } else if (color != null) {
+            add.add(Mark.textColor(color));
+          }
+        case 'background-color' || 'background':
+          // White, like black text, is the page default; transparent (no
+          // colour) changes nothing.
+          final color = _firstColor(value);
+          if (color == 0xFFFFFF) {
+            remove.add(MarkType.highlight);
+          } else if (color != null) {
+            add.add(Mark.highlight(color));
           }
         case 'font-size':
           final size = parseCssFontSize(value);
@@ -677,7 +804,11 @@ class _DocumentBuilder {
   /// created, so nested block tags don't produce blank lines.
   void _breakBlock({bool force = false}) {
     _atPreStart = false;
-    final format = _currentFormat();
+    var format = _currentFormat();
+    final alignment = _alignment;
+    if (alignment != null && format.type != BlockType.codeBlock) {
+      format = format.copyWith(alignment: alignment);
+    }
     if (format.type != BlockType.codeBlock &&
         _runs.isNotEmpty &&
         _runs.last.text.endsWith(' ')) {
@@ -690,9 +821,7 @@ class _DocumentBuilder {
       if (format.type == BlockType.codeBlock) {
         content = content.removeMark(0, content.length, MarkType.code);
       }
-      _out.add(
-        ParagraphBlock(id: _newId(), content: content, format: format),
-      );
+      _out.add(ParagraphBlock(id: _newId(), content: content, format: format));
     }
     _runs.clear();
   }
@@ -780,6 +909,7 @@ class _DocumentBuilder {
         table.inHead = false;
       case 'tr':
         _closeRow();
+        table.rowBackground = _background(name, tag.attributes);
       case 'td' || 'th':
         _closeCell();
         _breakBlock(); // Text outside cells goes before the table.
@@ -791,8 +921,15 @@ class _DocumentBuilder {
         table.cellBlocks = [];
         table.cellContainerBase = _containers.length;
         table.cellIsHeader = name == 'th';
+        table.cellBackground =
+            _background(name, tag.attributes) ?? table.rowBackground;
         final span = int.tryParse(tag.attributes['colspan']?.trim() ?? '');
         table.cellColspan = (span ?? 1).clamp(1, _maxTableColumns);
+        // rowspan="0" means to the end of the table.
+        final rowSpan = int.tryParse(tag.attributes['rowspan']?.trim() ?? '');
+        table.cellRowspan = rowSpan == 0
+            ? _maxTableRows
+            : (rowSpan ?? 1).clamp(1, _maxTableRows);
         if (table.rows.isEmpty) {
           // A cell spanning columns says nothing about each one's width.
           if (table.cellColspan > 1) table.firstRowWidths.last = null;
@@ -835,12 +972,14 @@ class _DocumentBuilder {
     final blocks = table.cellBlocks!;
     table.cellBlocks = null;
     final row = table.row ??= [];
-    row.add(
-      blocks.isEmpty ? _emptyCell() : TableBlockCell(id: _newId(), blocks: blocks),
-    );
-    for (var i = 1; i < table.cellColspan; i++) {
-      row.add(_emptyCell());
-    }
+    row.add((
+      (blocks.isEmpty
+              ? _emptyCell()
+              : TableBlockCell(id: _newId(), blocks: blocks))
+          .copyWith(background: table.cellBackground),
+      table.cellRowspan,
+      table.cellColspan,
+    ));
     if (!table.cellIsHeader) table.rowAllHeaders = false;
   }
 
@@ -854,6 +993,7 @@ class _DocumentBuilder {
     }
     table.row = null;
     table.rowAllHeaders = true;
+    table.rowBackground = null;
   }
 
   void _finishTable() {
@@ -862,11 +1002,48 @@ class _DocumentBuilder {
     _breakBlock();
     final rows = table.rows.take(_maxTableRows).toList();
     if (rows.isEmpty) return;
+    // Place the cells the way browsers do: each in the next place in its
+    // row not taken by a cell spanning down from above. Spans are cut
+    // short at the table's edge and where they would overlap.
+    final grid = [for (var r = 0; r < rows.length; r++) <TableBlockCell?>[]];
+    bool taken(int r, int c) => c < grid[r].length && grid[r][c] != null;
+    void put(int r, int c, TableBlockCell cell) {
+      while (grid[r].length <= c) {
+        grid[r].add(null);
+      }
+      grid[r][c] = cell;
+    }
+
+    for (var r = 0; r < rows.length; r++) {
+      var c = 0;
+      for (final (cell, rowSpan, columnSpan) in rows[r]) {
+        while (taken(r, c)) {
+          c++;
+        }
+        if (c >= _maxTableColumns) break;
+        var columns = math.min(columnSpan, _maxTableColumns - c);
+        for (var k = 1; k < columns; k++) {
+          if (taken(r, c + k)) columns = k;
+        }
+        var spanRows = math.min(rowSpan, rows.length - r);
+        for (var k = 1; k < spanRows; k++) {
+          if (Iterable<int>.generate(columns).any((j) => taken(r + k, c + j))) {
+            spanRows = k;
+          }
+        }
+        for (var rr = r; rr < r + spanRows; rr++) {
+          for (var cc = c; cc < c + columns; cc++) {
+            put(rr, cc, _emptyCell()); // Hidden under the merged cell.
+          }
+        }
+        put(r, c, cell.copyWith(rowSpan: spanRows, columnSpan: columns));
+        c += columns;
+      }
+    }
     var columns = 1;
-    for (final row in rows) {
+    for (final row in grid) {
       if (row.length > columns) columns = row.length;
     }
-    if (columns > _maxTableColumns) columns = _maxTableColumns;
     final id = _newId();
     _blocks.add(
       TableBlock(
@@ -874,10 +1051,10 @@ class _DocumentBuilder {
         headerRow: table.headerRows.first,
         columnWidths: table.columnWidths(columns),
         rows: [
-          for (final row in rows)
+          for (final row in grid)
             [
               for (var c = 0; c < columns; c++)
-                c < row.length ? row[c] : _emptyCell(),
+                (c < row.length ? row[c] : null) ?? _emptyCell(),
             ],
         ],
       ),

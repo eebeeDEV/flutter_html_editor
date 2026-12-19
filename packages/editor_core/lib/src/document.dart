@@ -21,22 +21,17 @@ final class Document {
     if (_index.length != this.blocks.length) {
       throw ArgumentError('Block ids must be unique.');
     }
-    var cellCount = 0;
-    var nestedCount = 0;
+    // Cells and the blocks in them, hidden cells (under merged ones) too.
+    final ids = <String>{..._index.keys};
     for (final block in this.blocks) {
-      if (block is TableBlock) {
-        for (final cell in block.cells) {
-          cellCount++;
-          nestedCount += cell.blocks.length;
+      if (block is! TableBlock) continue;
+      for (final cell in block.allCells) {
+        if (!ids.add(cell.id) || !cell.blocks.every((b) => ids.add(b.id))) {
+          throw ArgumentError('Block ids must be unique.');
         }
       }
     }
-    if (_cells.length != cellCount ||
-        _nested.length != nestedCount ||
-        _cells.keys.any((id) => _index.containsKey(id) || _nested.containsKey(id)) ||
-        _nested.keys.any(_index.containsKey)) {
-      throw ArgumentError('Block ids must be unique.');
-    }
+    _allIds = ids;
   }
 
   /// A document with one empty paragraph.
@@ -54,6 +49,9 @@ final class Document {
 
   final List<Block> blocks;
 
+  /// Every id in use: blocks, cells, and blocks in cells (hidden ones too).
+  late final Set<String> _allIds;
+
   late final Map<String, int> _index = {
     for (var i = 0; i < blocks.length; i++) blocks[i].id: i,
   };
@@ -67,11 +65,16 @@ final class Document {
             table.cellAt(r, c).id: CellLocation(i, r, c),
   };
 
-  /// Blocks inside table cells by id: their cell and index in it.
+  /// Blocks inside table cells by id: their cell and index in it. Cells
+  /// hidden under merged cells are left out: they hold no positions.
   late final Map<String, (CellLocation, int)> _nested = {
     for (final location in _cells.values)
-      for (final (k, block) in _cellAt(location).blocks.indexed)
-        block.id: (location, k),
+      if (!(blocks[location.tableIndex] as TableBlock).isCovered(
+        location.row,
+        location.column,
+      ))
+        for (final (k, block) in _cellAt(location).blocks.indexed)
+          block.id: (location, k),
   };
 
   TableBlockCell _cellAt(CellLocation l) =>
@@ -125,7 +128,7 @@ final class Document {
   }
 
   /// Whether [id] is used by a block or a table cell.
-  bool isIdTaken(String id) => contains(id) || _cells.containsKey(id);
+  bool isIdTaken(String id) => _allIds.contains(id);
 
   /// Whether [blockId] is a block inside a table cell.
   bool isInCell(String blockId) => _nested.containsKey(blockId);
@@ -267,7 +270,7 @@ final class Document {
     final b = _nested[selection.extent.blockId]?.$1;
     if (a == null || b == null || a.tableIndex != b.tableIndex) return null;
     if (a == b) return null;
-    return CellRange(
+    return CellRange.around(
       blocks[a.tableIndex] as TableBlock,
       a.row < b.row ? a.row : b.row,
       a.row < b.row ? b.row : a.row,
@@ -381,6 +384,8 @@ final class CellLocation {
 /// A rectangle of cells in [table]: rows [firstRow]..[lastRow] and columns
 /// [firstColumn]..[lastColumn], inclusive.
 final class CellRange {
+  /// The rectangle as given; see [CellRange.around] for one that holds
+  /// merged cells whole.
   const CellRange(
     this.table,
     this.firstRow,
@@ -389,19 +394,44 @@ final class CellRange {
     this.lastColumn,
   );
 
+  /// The smallest rectangle that holds the given rows and columns and every
+  /// merged cell it touches whole.
+  factory CellRange.around(
+    TableBlock table,
+    int firstRow,
+    int lastRow,
+    int firstColumn,
+    int lastColumn,
+  ) {
+    final (r0, r1, c0, c1) = table.enclose(
+      firstRow,
+      lastRow,
+      firstColumn,
+      lastColumn,
+    );
+    return CellRange(table, r0, r1, c0, c1);
+  }
+
   final TableBlock table;
   final int firstRow;
   final int lastRow;
   final int firstColumn;
   final int lastColumn;
 
-  /// The cells, row by row.
+  /// The cells shown in it (not those hidden under merged cells), row by
+  /// row.
   Iterable<TableBlockCell> get cells sync* {
     for (var r = firstRow; r <= lastRow; r++) {
       for (var c = firstColumn; c <= lastColumn; c++) {
-        yield table.cellAt(r, c);
+        if (!table.isCovered(r, c)) yield table.cellAt(r, c);
       }
     }
+  }
+
+  /// Whether it is a single cell (merged or not).
+  bool get isSingleCell {
+    final (r, c) = table.ownerOf(lastRow, lastColumn);
+    return r == firstRow && c == firstColumn;
   }
 
   bool contains(int row, int column) =>

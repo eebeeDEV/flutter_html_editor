@@ -229,4 +229,134 @@ void main() {
       });
     });
   });
+
+  group('HTML clipboard', () {
+    test('the selection as HTML', () {
+      final e = editorWith([
+        p('h', 'Title', const BlockFormat(BlockType.heading1)),
+        ParagraphBlock(
+          id: 'a',
+          content: InlineText([
+            TextRun('some '),
+            TextRun('bold', {Mark.bold}),
+            TextRun(' text'),
+          ]),
+        ),
+      ], range('h', 2, 'a', 9));
+      expect(
+        e.selectedHtml,
+        '<h1>tle</h1>\n<p>some <strong>bold</strong></p>\n',
+      );
+      e.setSelection(caret('a', 1));
+      expect(e.selectedHtml, '');
+    });
+
+    test('HTML from a browser: a whole document with meta and styles', () {
+      final e = editorWith([p('a', 'ab')], caret('a', 1));
+      e.insertHtml(
+        '<html><head><meta charset="utf-8"><style>p{color:red}</style>'
+        '</head><body><!--StartFragment--><span style="color: rgb(0,0,0)">'
+        'X<b>Y</b></span><!--EndFragment--></body></html>',
+      );
+      final a = e.document.paragraph('a');
+      expect(a.text, 'aXYb');
+      expect(a.content.marksOfChar(2), {Mark.bold});
+      expect(e.selection, caret('a', 3));
+    });
+
+    test('HTML from Google Docs: styles on spans, a normal-weight wrapper', () {
+      final e = editorWith([p('a')], caret('a', 0));
+      e.insertHtml(
+        '<meta charset="utf-8"><b style="font-weight:normal;" '
+        'id="docs-internal-guid-1234"><h2 dir="ltr"><span>Heading</span></h2>'
+        '<p dir="ltr" style="line-height:1.38;"><span style="font-weight:700;">'
+        'Bold</span><span style="font-weight:400;"> and </span>'
+        '<span style="font-style:italic;">italic</span></p>'
+        '<ul><li dir="ltr"><p dir="ltr"><span>item</span></p></li></ul></b>',
+      );
+      final blocks = e.document.blocks.cast<ParagraphBlock>();
+      expect(blocks.map((b) => b.text), ['Heading', 'Bold and italic', 'item']);
+      expect(blocks[0].type, BlockType.heading2);
+      expect(blocks[1].content.marksOfChar(0), {Mark.bold});
+      expect(blocks[1].content.marksOfChar(5), isEmpty);
+      expect(blocks[1].content.marksOfChar(9), {Mark.italic});
+      expect(blocks[2].type, BlockType.bulletList);
+    });
+
+    test('HTML from Word: conditional comments and Office tags', () {
+      final e = editorWith([p('a')], caret('a', 0));
+      e.insertHtml(
+        '<html xmlns:o="urn:schemas-microsoft-com:office:office"><head>'
+        '<!--[if gte mso 9]><xml><o:OfficeDocumentSettings>'
+        '</o:OfficeDocumentSettings></xml><![endif]--></head><body>'
+        '<!--StartFragment--><p class=MsoNormal><b>Bold<o:p></o:p></b></p>'
+        '<p class=MsoNormal>Plain<o:p></o:p></p><!--EndFragment--></body>'
+        '</html>',
+      );
+      final blocks = e.document.blocks.cast<ParagraphBlock>();
+      expect(blocks.map((b) => b.text), ['Bold', 'Plain']);
+      expect(blocks[0].content.marksOfChar(0), {Mark.bold});
+    });
+
+    test('unsafe HTML is cleaned; empty HTML changes nothing', () {
+      final e = editorWith([p('a', 'x')], caret('a', 1));
+      e.insertHtml(
+        '<p>ok<script>alert(1)</script>'
+        '<a href="javascript:alert(1)">link</a></p>',
+      );
+      final a = e.document.paragraph('a');
+      expect(a.text, 'xoklink');
+      expect(
+        a.content.marksOfChar(4).where((m) => m.type == MarkType.link),
+        isEmpty,
+      );
+      final before = e.document;
+      e.insertHtml('<html><body> <!-- nothing --> </body></html>');
+      expect(e.document, same(before));
+      expect(e.canUndo, isTrue);
+      e.undo();
+      expect(e.document.paragraph('a').text, 'x');
+    });
+
+    test('copy as HTML and paste it back keeps tables', () {
+      final e = editorWith([
+        p('x', 'before'),
+        TableBlock(
+          id: 't',
+          rows: [
+            [cell('a1', 'A1'), cell('a2', 'A2')],
+          ],
+        ),
+        p('y', 'after'),
+      ], range('x', 0, 'y', 5));
+      final html = e.selectedHtml;
+      e.moveToDocumentEnd();
+      e.insertNewline();
+      e.insertHtml(html);
+      expect(e.document.blocks.whereType<TableBlock>(), hasLength(2));
+      expect(
+        e.document.toPlainText(),
+        'before\nA1\tA2\nafter\nbefore\nA1\tA2\nafter',
+      );
+    });
+
+    test('HTML from macOS/iOS (RTF converted): class rules in <style>', () {
+      final e = editorWith([p('a')], caret('a', 0));
+      e.insertHtml(
+        '<html><head><style type="text/css">\n'
+        "p.p1 {margin: 0.0px; font: 13.0px 'Helvetica Neue'}\n"
+        'span.s1 {font: bold 13.0px Helvetica}\n'
+        '.s2, span.s3 {text-decoration: underline}\n'
+        '</style></head><body><p class="p1">a <span class="s1">b</span> '
+        '<span class="s2">c</span> <span class="s3 s1">d</span></p>'
+        '</body></html>',
+      );
+      final a = e.document.paragraph('a');
+      expect(a.text, 'a b c d');
+      expect(a.content.marksOfChar(0), isEmpty);
+      expect(a.content.marksOfChar(2), {Mark.bold});
+      expect(a.content.marksOfChar(4), {Mark.underline});
+      expect(a.content.marksOfChar(6), {Mark.bold, Mark.underline});
+    });
+  });
 }
