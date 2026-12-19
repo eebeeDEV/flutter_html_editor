@@ -120,3 +120,92 @@ String formatCssPx(double px) {
       ? '${rounded.toInt()}px'
       : '${rounded}px';
 }
+
+/// Parses a CSS colour into 0xRRGGBB: `#rgb`, `#rrggbb`, `#rrggbbaa`,
+/// `rgb()`/`rgba()` (numbers or percentages, comma or space separated) and
+/// the common named colours. Null if not understood, or if it is (nearly)
+/// transparent, which shows no colour at all.
+int? parseCssColor(String value) {
+  final v = value.trim().toLowerCase();
+  if (v.startsWith('#')) {
+    final hex = v.substring(1);
+    if (!RegExp(r'^[0-9a-f]+$').hasMatch(hex)) return null;
+    switch (hex.length) {
+      case 3 || 4:
+        if (hex.length == 4 && int.parse(hex[3], radix: 16) < 2) return null;
+        return int.parse(
+          hex.substring(0, 3).split('').map((c) => '$c$c').join(),
+          radix: 16,
+        );
+      case 6:
+        return int.parse(hex, radix: 16);
+      case 8:
+        if (int.parse(hex.substring(6), radix: 16) < 26) return null;
+        return int.parse(hex.substring(0, 6), radix: 16);
+    }
+    return null;
+  }
+  final function = RegExp(r'^rgba?\((.*)\)$').firstMatch(v);
+  if (function != null) {
+    final parts = function[1]!
+        .split(RegExp(r'[\s,/]+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.length < 3 || parts.length > 4) return null;
+    int? channel(String p) {
+      final percent = p.endsWith('%');
+      final n = double.tryParse(percent ? p.substring(0, p.length - 1) : p);
+      if (n == null) return null;
+      return (percent ? n * 2.55 : n).round().clamp(0, 255);
+    }
+
+    if (parts.length == 4) {
+      final a = parts[3];
+      final percent = a.endsWith('%');
+      final n = double.tryParse(percent ? a.substring(0, a.length - 1) : a);
+      if (n == null || (percent ? n / 100 : n) < 0.1) return null;
+    }
+    final rgb = parts.take(3).map(channel).toList();
+    if (rgb.contains(null)) return null;
+    return rgb[0]! << 16 | rgb[1]! << 8 | rgb[2]!;
+  }
+  return _namedColors[v];
+}
+
+/// 0xRRGGBB → `#rrggbb`.
+String formatCssColor(int rgb) =>
+    '#${(rgb & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+
+const _namedColors = {
+  'black': 0x000000,
+  'white': 0xFFFFFF,
+  'gray': 0x808080,
+  'grey': 0x808080,
+  'silver': 0xC0C0C0,
+  'darkgray': 0xA9A9A9,
+  'darkgrey': 0xA9A9A9,
+  'lightgray': 0xD3D3D3,
+  'lightgrey': 0xD3D3D3,
+  'red': 0xFF0000,
+  'darkred': 0x8B0000,
+  'maroon': 0x800000,
+  'orange': 0xFFA500,
+  'darkorange': 0xFF8C00,
+  'yellow': 0xFFFF00,
+  'gold': 0xFFD700,
+  'lime': 0x00FF00,
+  'green': 0x008000,
+  'darkgreen': 0x006400,
+  'olive': 0x808000,
+  'teal': 0x008080,
+  'cyan': 0x00FFFF,
+  'aqua': 0x00FFFF,
+  'blue': 0x0000FF,
+  'navy': 0x000080,
+  'darkblue': 0x00008B,
+  'purple': 0x800080,
+  'magenta': 0xFF00FF,
+  'fuchsia': 0xFF00FF,
+  'pink': 0xFFC0CB,
+  'brown': 0xA52A2A,
+};

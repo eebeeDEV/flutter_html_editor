@@ -15,6 +15,7 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
     super.key,
     required this.content,
     required this.style,
+    this.textAlign = TextAlign.left,
     this.styles = const EditorStyles(),
     required this.caretColor,
     required this.selectionColor,
@@ -30,6 +31,9 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
 
   /// Base style for the paragraph; marks are applied on top via [styles].
   final TextStyle style;
+
+  /// How the lines sit in the block's width.
+  final TextAlign textAlign;
   final EditorStyles styles;
   final Color caretColor;
   final Color selectionColor;
@@ -58,6 +62,7 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
   RenderParagraphBlock createRenderObject(BuildContext context) =>
       RenderParagraphBlock(
         span: styles.buildSpan(content, style),
+        textAlign: textAlign,
         textDirection: Directionality.of(context),
         textScaler: MediaQuery.textScalerOf(context),
         caretColor: caretColor,
@@ -76,6 +81,7 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
   ) {
     renderObject
       ..span = styles.buildSpan(content, style)
+      ..textAlign = textAlign
       ..textDirection = Directionality.of(context)
       ..textScaler = MediaQuery.textScalerOf(context)
       ..caretColor = caretColor
@@ -92,6 +98,7 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
 class RenderParagraphBlock extends RenderBox with EditorBlockBox {
   RenderParagraphBlock({
     required TextSpan span,
+    TextAlign textAlign = TextAlign.left,
     required TextDirection textDirection,
     required TextScaler textScaler,
     required this._caretColor,
@@ -104,6 +111,7 @@ class RenderParagraphBlock extends RenderBox with EditorBlockBox {
   }) : _textLength = span.toPlainText(includeSemanticsLabels: false).length,
        _painter = TextPainter(
          text: span,
+         textAlign: textAlign,
          textDirection: textDirection,
          textScaler: textScaler,
        );
@@ -130,6 +138,12 @@ class RenderParagraphBlock extends RenderBox with EditorBlockBox {
         _textLength = value.toPlainText(includeSemanticsLabels: false).length;
         markNeedsLayout();
     }
+  }
+
+  set textAlign(TextAlign value) {
+    if (value == _painter.textAlign) return;
+    _painter.textAlign = value;
+    markNeedsLayout();
   }
 
   set textDirection(TextDirection value) {
@@ -261,7 +275,7 @@ class RenderParagraphBlock extends RenderBox with EditorBlockBox {
   // --- Layout ----------------------------------------------------------------
 
   Size _layoutText(BoxConstraints constraints) {
-    _painter.layout(maxWidth: constraints.maxWidth);
+    _layoutPainter(constraints.maxWidth);
     final height = math.max(_painter.height, _painter.preferredLineHeight);
     return constraints.constrain(Size(constraints.maxWidth, height));
   }
@@ -287,9 +301,15 @@ class RenderParagraphBlock extends RenderBox with EditorBlockBox {
 
   double _measure(double Function() measure) {
     final result = measure();
-    if (hasSize) _painter.layout(maxWidth: constraints.maxWidth);
+    if (hasSize) _layoutPainter(constraints.maxWidth);
     return result;
   }
+
+  /// Lays the text out across the whole [width] (when it is bounded), so
+  /// centered, right-aligned and justified lines use the block's width,
+  /// not just that of the longest line.
+  void _layoutPainter(double width) =>
+      _painter.layout(minWidth: width.isFinite ? width : 0, maxWidth: width);
 
   @override
   double computeMaxIntrinsicHeight(double width) =>

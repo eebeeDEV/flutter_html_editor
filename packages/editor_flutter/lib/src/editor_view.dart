@@ -736,9 +736,18 @@ class _EditorViewState extends State<EditorView>
   }
 
   /// Cmd/Ctrl + B, I, U, Shift+X (strikethrough), E (code), K (link),
-  /// \ (clear formatting).
+  /// \ (clear formatting), Shift+L/E/R/J (align left, center, right,
+  /// justify).
   VoidCallback? _formattingShortcut(LogicalKeyboardKey key, bool shift) {
     if (shift) {
+      final alignment = switch (key) {
+        LogicalKeyboardKey.keyL => BlockAlignment.left,
+        LogicalKeyboardKey.keyE => BlockAlignment.center,
+        LogicalKeyboardKey.keyR => BlockAlignment.right,
+        LogicalKeyboardKey.keyJ => BlockAlignment.justify,
+        _ => null,
+      };
+      if (alignment != null) return () => _editor.setAlignment(alignment);
       return key == LogicalKeyboardKey.keyX
           ? () => _editor.toggleMark(Mark.strikethrough)
           : null;
@@ -1912,6 +1921,12 @@ class _EditorViewState extends State<EditorView>
               key: _keyFor(block.id),
               content: block.content,
               style: textStyle,
+              textAlign: switch (format.alignment) {
+                BlockAlignment.left => TextAlign.left,
+                BlockAlignment.center => TextAlign.center,
+                BlockAlignment.right => TextAlign.right,
+                BlockAlignment.justify => TextAlign.justify,
+              },
               styles: widget.styles,
               caretColor: look.caretColor,
               selectionColor: look.selectionColor,

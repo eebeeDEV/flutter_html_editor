@@ -701,11 +701,11 @@ class Editor {
     final format = block.format;
     final BlockFormat target;
     if (format.type.isList && format.indent > 0) {
-      target = BlockFormat(format.type, format.indent - 1);
+      target = format.copyWith(indent: format.indent - 1);
     } else if (format.type.isList ||
         format.type == BlockType.quote ||
         format.type == BlockType.codeBlock) {
-      target = BlockFormat.paragraph;
+      target = format.copyWith(type: BlockType.paragraph, indent: 0);
     } else {
       return false;
     }
@@ -718,7 +718,7 @@ class Editor {
   BlockFormat? _formatAfterSplit(_TransactionBuilder tx, DocPosition at) {
     final block = tx.document.paragraph(at.blockId);
     return block.type.isHeading && at.offset == block.length
-        ? BlockFormat.paragraph
+        ? block.format.copyWith(type: BlockType.paragraph)
         : null;
   }
 
@@ -738,13 +738,19 @@ class Editor {
   void _applyMarkdownShortcut() {
     final caret = _selection.extent;
     final block = _document.paragraph(caret.blockId);
-    if (block.format != BlockFormat.paragraph) return;
+    if (block.type != BlockType.paragraph) return;
     final prefix = block.text.substring(0, caret.offset);
     final format = _markdownPrefixes[prefix];
     if (format == null) return;
     final tx = _TransactionBuilder(this);
     tx.add(DeleteText(block.id, 0, block.content.slice(0, caret.offset)));
-    tx.add(SetBlockFormat(block.id, block.format, format));
+    tx.add(
+      SetBlockFormat(
+        block.id,
+        block.format,
+        format.copyWith(alignment: block.format.alignment),
+      ),
+    );
     tx.commit(DocSelection.collapsed(DocPosition(block.id, 0)), EditKind.other);
   }
 
@@ -777,10 +783,10 @@ class Editor {
       );
       return;
     }
-    if (block.format != BlockFormat.paragraph) {
+    if (block.type != BlockType.paragraph) {
       final target = block.type.isList && block.indent > 0
-          ? BlockFormat(block.type, block.indent - 1)
-          : BlockFormat.paragraph;
+          ? block.format.copyWith(indent: block.indent - 1)
+          : block.format.copyWith(type: BlockType.paragraph, indent: 0);
       tx.add(SetBlockFormat(block.id, block.format, target));
       tx.commit(_selection, EditKind.other);
       return;
@@ -996,7 +1002,7 @@ class Editor {
         tx.add(MergeBlocks(block.id, next.id, block.length, next.format));
         tx.commit(DocSelection.collapsed(caret), EditKind.other);
       case ImageBlock() || TableBlock():
-        if (block.content.isEmpty && block.format == BlockFormat.paragraph) {
+        if (block.content.isEmpty && block.type == BlockType.paragraph) {
           // An empty line before an image or table: remove the line.
           tx.add(
             RemoveBlock(index, block, cellId: _document.parentOf(block.id)),
@@ -1059,14 +1065,37 @@ class Editor {
     final tx = _TransactionBuilder(this);
     for (final block in blocks) {
       final target = toggleOff
-          ? BlockFormat.paragraph
-          : BlockFormat(
-              type,
-              type.isList && block.type.isList ? block.indent : 0,
+          ? block.format.copyWith(type: BlockType.paragraph, indent: 0)
+          : block.format.copyWith(
+              type: type,
+              indent: type.isList && block.type.isList ? block.indent : 0,
             );
       if (target != block.format) {
         tx.add(SetBlockFormat(block.id, block.format, target));
       }
+    }
+    tx.commit(_selection, EditKind.other);
+  }
+
+  /// The alignment shared by every selected text block, or null when they
+  /// differ (or only pictures are selected). Drives the alignment buttons.
+  BlockAlignment? get alignment {
+    final alignments = selectedBlocks.map((b) => b.format.alignment).toSet();
+    return alignments.length == 1 ? alignments.single : null;
+  }
+
+  /// Aligns every selected text block (also in selected table cells).
+  void setAlignment(BlockAlignment alignment) {
+    final tx = _TransactionBuilder(this);
+    for (final block in selectedBlocks) {
+      if (block.format.alignment == alignment) continue;
+      tx.add(
+        SetBlockFormat(
+          block.id,
+          block.format,
+          block.format.copyWith(alignment: alignment),
+        ),
+      );
     }
     tx.commit(_selection, EditKind.other);
   }
@@ -1089,7 +1118,7 @@ class Editor {
           SetBlockFormat(
             block.id,
             block.format,
-            BlockFormat(block.type, indent),
+            block.format.copyWith(indent: indent),
           ),
         );
       }

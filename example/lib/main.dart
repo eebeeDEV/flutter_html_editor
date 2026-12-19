@@ -43,6 +43,11 @@ at the start of a line, or use the toolbar:</p>
 if (ready) {
   ship();
 }</code></pre>
+<h2>Colours and alignment</h2>
+<p>Text can be <span style="color: #c62828">red</span>, <span style="color: #1565c0">blue</span> or <span style="background-color: #fff59d">highlighted</span>, with the two buttons after inline code.</p>
+<p style="text-align: center">This line is centered (Cmd/Ctrl+Shift+E).</p>
+<p style="text-align: right">This one is right-aligned (Cmd/Ctrl+Shift+R).</p>
+<p style="text-align: justify">Justified text spreads each full line across the width of the editor, so both edges line up neatly, like the columns in a newspaper or a printed book.</p>
 <h2>Images</h2>
 <p>Click a picture to select it: drag its corner to resize it, and use the bar
 above it to align, edit or delete it. Insert one with the image button.</p>

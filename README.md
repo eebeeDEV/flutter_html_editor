@@ -79,6 +79,16 @@ to it.
    joins it to the one before. On phones the toolbar has a button to
    collapse it to one row that scrolls sideways, and one to hide the
    keyboard; the caret stays in view when the keyboard opens.
+8. ✅ Colours and alignment: text colour and highlight marks
+   (`Mark.textColor`, `Mark.highlight`, 0xRRGGBB) with swatch pickers in
+   the toolbar (`textColors`, `highlightColors`); paragraph alignment
+   (left, center, right, justify) in `BlockFormat.alignment`, from the
+   toolbar's alignment menu or Cmd/Ctrl+Shift+L/E/R/J, kept when a block
+   changes type or indent. HTML: `<span style="color / background-color">`
+   and `style="text-align"` out; in, also `<font color>`, `<mark>`, the
+   `background` shorthand, `rgb()`/named colours and class rules. Black
+   text and white backgrounds in pasted HTML count as no colour (Google
+   Docs sets them on everything).
 
 ## Known gaps
 
@@ -103,6 +113,8 @@ to it.
   as one character; surrogate pairs are.
 - IME composition steps are recorded in undo history individually.
 - Up/down and hit-testing only see paragraphs currently laid out by the list.
+- Code blocks are always left-aligned. Colours are plain RGB: no
+  transparency, and the default text colour follows the editor's style.
 - Tables: no merged cells or cell styling; no tables inside tables;
   tables are written as plain HTML without borders. Column widths are
   pixels: percentage widths in loaded HTML only count when the table has

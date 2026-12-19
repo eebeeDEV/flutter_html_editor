@@ -40,7 +40,11 @@ enum BlockType {
 /// merge, indent) a simple per-block change; the HTML serializer rebuilds
 /// nested `<ul>`/`<ol>` from it.
 final class BlockFormat {
-  const BlockFormat(this.type, [this.indent = 0]);
+  const BlockFormat(
+    this.type, [
+    this.indent = 0,
+    this.alignment = BlockAlignment.left,
+  ]);
 
   static const paragraph = BlockFormat(BlockType.paragraph);
 
@@ -52,16 +56,40 @@ final class BlockFormat {
   /// List nesting level, 0 = top level. Always 0 for non-list types.
   final int indent;
 
+  /// How the block's lines sit horizontally.
+  final BlockAlignment alignment;
+
+  /// A copy with the given parts replaced. Changing the type keeps the
+  /// alignment, so a centered paragraph stays centered as a heading.
+  BlockFormat copyWith({
+    BlockType? type,
+    int? indent,
+    BlockAlignment? alignment,
+  }) => BlockFormat(
+    type ?? this.type,
+    indent ?? this.indent,
+    alignment ?? this.alignment,
+  );
+
   @override
   bool operator ==(Object other) =>
-      other is BlockFormat && other.type == type && other.indent == indent;
+      other is BlockFormat &&
+      other.type == type &&
+      other.indent == indent &&
+      other.alignment == alignment;
 
   @override
-  int get hashCode => Object.hash(type, indent);
+  int get hashCode => Object.hash(type, indent, alignment);
 
   @override
-  String toString() => indent == 0 ? type.name : '${type.name}[$indent]';
+  String toString() {
+    final base = indent == 0 ? type.name : '${type.name}[$indent]';
+    return alignment == BlockAlignment.left ? base : '$base ${alignment.name}';
+  }
 }
+
+/// How a text block's lines sit horizontally (CSS `text-align`).
+enum BlockAlignment { left, center, right, justify }
 
 /// A block of formatted text: a paragraph, heading, list item, quote line
 /// or code line, depending on its [format].

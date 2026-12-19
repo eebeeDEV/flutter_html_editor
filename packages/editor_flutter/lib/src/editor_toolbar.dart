@@ -1,13 +1,15 @@
 import 'package:editor_core/editor_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'editor_controller.dart';
 import 'image_dialog.dart';
 
-/// Formatting toolbar: undo/redo, bold, italic, underline, strikethrough,
-/// code, link, clear formatting. Buttons light up for the formatting at the
-/// caret or selection.
+/// Formatting toolbar: undo/redo, block type, font and size, bold, italic,
+/// underline, strikethrough, code, text colour and highlight, lists,
+/// quote, indent, alignment, link, image, table and clear formatting.
+/// Buttons light up for the formatting at the caret or selection.
 ///
 /// Buttons never take keyboard focus, so the editor keeps its caret and
 /// selection while you click them.
@@ -22,6 +24,8 @@ class EditorToolbar extends StatefulWidget {
     this.editorFocusNode,
     List<String>? fontFamilies,
     this.fontSizes = defaultFontSizes,
+    this.textColors = defaultTextColors,
+    this.highlightColors = defaultHighlightColors,
     this.backgroundColor,
     this.padding = EdgeInsets.zero,
     this.onImageRequested,
@@ -48,6 +52,23 @@ class EditorToolbar extends StatefulWidget {
     10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, //
   ];
 
+  /// Colours offered for text: greys, then strong and lighter tones.
+  static const defaultTextColors = <Color>[
+    Color(0xFF5F6368), Color(0xFFC62828), Color(0xFFE65100), //
+    Color(0xFFF9A825), Color(0xFF2E7D32), Color(0xFF00838F),
+    Color(0xFF1565C0), Color(0xFF6A1B9A), Color(0xFF9AA0A6),
+    Color(0xFFE57373), Color(0xFFFFB74D), Color(0xFFFFD54F),
+    Color(0xFF81C784), Color(0xFF4DD0E1), Color(0xFF64B5F6),
+    Color(0xFFBA68C8),
+  ];
+
+  /// Colours offered for highlighting: light, so text stays readable.
+  static const defaultHighlightColors = <Color>[
+    Color(0xFFFFF59D), Color(0xFFFFCC80), Color(0xFFF48FB1), //
+    Color(0xFFCE93D8), Color(0xFF90CAF9), Color(0xFF80DEEA),
+    Color(0xFFC5E1A5), Color(0xFFE0E0E0),
+  ];
+
   final EditorController controller;
 
   /// Font family names for the font picker; empty hides it. Defaults to
@@ -56,6 +77,13 @@ class EditorToolbar extends StatefulWidget {
 
   /// Font sizes (px) for the size picker; empty hides it.
   final List<double> fontSizes;
+
+  /// Swatches in the text colour picker; empty hides it. Only the colour's
+  /// red, green and blue are used.
+  final List<Color> textColors;
+
+  /// Swatches in the highlight picker; empty hides it.
+  final List<Color> highlightColors;
 
   /// Focused again after the link dialog closes.
   final FocusNode? editorFocusNode;
@@ -106,6 +134,8 @@ class _EditorToolbarState extends State<EditorToolbar>
   FocusNode? get editorFocusNode => widget.editorFocusNode;
   List<String> get fontFamilies => widget.fontFamilies;
   List<double> get fontSizes => widget.fontSizes;
+  List<Color> get textColors => widget.textColors;
+  List<Color> get highlightColors => widget.highlightColors;
   VoidCallback? get onImageRequested => widget.onImageRequested;
   Color? get backgroundColor => widget.backgroundColor;
   EdgeInsetsGeometry get padding => widget.padding;
@@ -248,6 +278,22 @@ class _EditorToolbarState extends State<EditorToolbar>
             Mark.strikethrough,
           ),
           mark(Icons.code, 'Inline code', 'E', Mark.code),
+          if (textColors.isNotEmpty)
+            _ColorMenu(
+              key: const ValueKey('toolbar-text-color'),
+              controller: controller,
+              editorFocusNode: editorFocusNode,
+              type: MarkType.textColor,
+              colors: textColors,
+            ),
+          if (highlightColors.isNotEmpty)
+            _ColorMenu(
+              key: const ValueKey('toolbar-highlight'),
+              controller: controller,
+              editorFocusNode: editorFocusNode,
+              type: MarkType.highlight,
+              colors: highlightColors,
+            ),
           const _Separator(),
           block(
             Icons.format_list_bulleted,
@@ -271,6 +317,10 @@ class _EditorToolbarState extends State<EditorToolbar>
             icon: Icons.format_indent_increase,
             tooltip: 'Increase indent (Tab)',
             onPressed: inList ? editor.indent : null,
+          ),
+          _AlignmentMenu(
+            controller: controller,
+            editorFocusNode: editorFocusNode,
           ),
           const _Separator(),
           _ToolbarButton(
@@ -318,12 +368,12 @@ class _EditorToolbarState extends State<EditorToolbar>
   );
 }
 
-String _shortcut(String keys) {
-  final apple =
-      defaultTargetPlatform == TargetPlatform.macOS ||
-      defaultTargetPlatform == TargetPlatform.iOS;
-  return apple ? '⌘${keys.replaceAll('Shift+', '⇧')}' : 'Ctrl+$keys';
-}
+bool get _isApple =>
+    defaultTargetPlatform == TargetPlatform.macOS ||
+    defaultTargetPlatform == TargetPlatform.iOS;
+
+String _shortcut(String keys) =>
+    _isApple ? '⌘${keys.replaceAll('Shift+', '⇧')}' : 'Ctrl+$keys';
 
 /// Picker for a mark with a value (font family, font size). Applies to the
 /// selection, or with a caret to the text typed next. Shows the current
@@ -534,6 +584,7 @@ class _ToolbarButton extends StatelessWidget {
     required this.tooltip,
     required this.onPressed,
     this.active = false,
+    this.bar,
   });
 
   final IconData icon;
@@ -541,17 +592,312 @@ class _ToolbarButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final bool active;
 
+  /// A colour bar under the icon (the text colour and highlight buttons),
+  /// outlined so white and light colours show.
+  final Color? bar;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final bar = this.bar;
     return IconButton(
-      icon: Icon(icon),
+      icon: bar == null
+          ? Icon(icon)
+          : SizedBox(
+              width: 24,
+              height: 24,
+              child: Stack(
+                children: [
+                  Align(
+                    alignment: Alignment.topCenter,
+                    child: Icon(icon, size: 19),
+                  ),
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Container(
+                      width: 20,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: bar,
+                        border: Border.all(
+                          color: colors.outline.withValues(alpha: 0.5),
+                          width: 0.5,
+                        ),
+                        borderRadius: BorderRadius.circular(1),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
       tooltip: tooltip,
       isSelected: active,
       onPressed: onPressed,
       style: IconButton.styleFrom(
         backgroundColor: active ? colors.secondaryContainer : null,
         foregroundColor: active ? colors.onSecondaryContainer : null,
+      ),
+    );
+  }
+}
+
+/// The text colour or highlight button: a grid of swatches plus "Default"
+/// (no colour). Applies to the selection, or with a caret to the text
+/// typed next. The bar under its icon shows the current colour.
+class _ColorMenu extends StatefulWidget {
+  const _ColorMenu({
+    super.key,
+    required this.controller,
+    required this.editorFocusNode,
+    required this.type,
+    required this.colors,
+  });
+
+  final EditorController controller;
+  final FocusNode? editorFocusNode;
+
+  /// [MarkType.textColor] or [MarkType.highlight].
+  final MarkType type;
+  final List<Color> colors;
+
+  @override
+  State<_ColorMenu> createState() => _ColorMenuState();
+}
+
+class _ColorMenuState extends State<_ColorMenu> {
+  final _menu = MenuController();
+
+  bool get _isText => widget.type == MarkType.textColor;
+
+  void _pick(Color? color) {
+    _menu.close();
+    final editor = widget.controller.editor;
+    if (color == null) {
+      editor.removeMarkType(widget.type);
+    } else {
+      final rgb = color.toARGB32() & 0xFFFFFF;
+      editor.applyMark(_isText ? Mark.textColor(rgb) : Mark.highlight(rgb));
+    }
+    widget.editorFocusNode?.requestFocus();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final (:mark, :mixed) = widget.controller.editor.markOfType(widget.type);
+    final current = mark?.rgb;
+    return MenuAnchor(
+      controller: _menu,
+      alignmentOffset: const Offset(0, 6),
+      style: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll(scheme.surfaceContainerLow),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: scheme.outlineVariant),
+          ),
+        ),
+      ),
+      menuChildren: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextButton.icon(
+                key: const ValueKey('color-default'),
+                icon: Icon(
+                  _isText ? Icons.format_color_reset : Icons.block,
+                  size: 18,
+                ),
+                label: Text(_isText ? 'Default colour' : 'No highlight'),
+                style: TextButton.styleFrom(
+                  textStyle: TextStyle(
+                    fontWeight: !mixed && current == null
+                        ? FontWeight.w700
+                        : null,
+                  ),
+                ),
+                onPressed: () => _pick(null),
+              ),
+              const SizedBox(height: 4),
+              SizedBox(
+                width: 8 * 30,
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final color in widget.colors)
+                      _Swatch(
+                        color: color,
+                        selected: color.toARGB32() & 0xFFFFFF == current,
+                        onTap: () => _pick(color),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+      builder: (context, menu, child) => _ToolbarButton(
+        icon: _isText ? Icons.format_color_text : Icons.border_color_outlined,
+        tooltip: _isText ? 'Text colour' : 'Highlight',
+        bar: current != null
+            ? Color(0xFF000000 | current)
+            : mixed
+            ? scheme.outlineVariant
+            : _isText
+            ? (theme.textTheme.bodyMedium?.color ?? scheme.onSurface)
+            : Colors.transparent,
+        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+      ),
+    );
+  }
+}
+
+class _Swatch extends StatelessWidget {
+  const _Swatch({
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final hex = (color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0');
+    return Tooltip(
+      message: '#$hex',
+      waitDuration: const Duration(milliseconds: 600),
+      child: InkWell(
+        key: ValueKey('color-swatch-$hex'),
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: Container(
+          width: 24,
+          height: 24,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: selected ? scheme.primary : scheme.outlineVariant,
+              width: selected ? 2.5 : 1,
+            ),
+          ),
+          child: selected
+              ? Icon(
+                  Icons.check,
+                  size: 14,
+                  color: color.computeLuminance() > 0.5
+                      ? Colors.black87
+                      : Colors.white,
+                )
+              : null,
+        ),
+      ),
+    );
+  }
+}
+
+/// Left / center / right / justify for the selected text blocks. The
+/// button shows the current alignment.
+class _AlignmentMenu extends StatelessWidget {
+  const _AlignmentMenu({required this.controller, this.editorFocusNode});
+
+  final EditorController controller;
+  final FocusNode? editorFocusNode;
+
+  static const _options = [
+    (
+      BlockAlignment.left,
+      Icons.format_align_left,
+      'Align left',
+      LogicalKeyboardKey.keyL,
+    ),
+    (
+      BlockAlignment.center,
+      Icons.format_align_center,
+      'Center',
+      LogicalKeyboardKey.keyE,
+    ),
+    (
+      BlockAlignment.right,
+      Icons.format_align_right,
+      'Align right',
+      LogicalKeyboardKey.keyR,
+    ),
+    (
+      BlockAlignment.justify,
+      Icons.format_align_justify,
+      'Justify',
+      LogicalKeyboardKey.keyJ,
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final editor = controller.editor;
+    final scheme = Theme.of(context).colorScheme;
+    final current = editor.alignment;
+    final enabled = editor.selectedBlocks.isNotEmpty;
+    return MenuAnchor(
+      alignmentOffset: const Offset(0, 6),
+      style: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll(scheme.surfaceContainerLow),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: scheme.outlineVariant),
+          ),
+        ),
+      ),
+      menuChildren: [
+        // A fixed width: the browser can measure the menu too narrow for
+        // its labels and shortcut symbols.
+        for (final (alignment, icon, label, key) in _options)
+          SizedBox(
+            width: 210,
+            child: MenuItemButton(
+              key: ValueKey('align-${alignment.name}'),
+              leadingIcon: Icon(icon, size: 20),
+              // Only shown here; the editor handles the keys itself.
+              shortcut: SingleActivator(
+                key,
+                shift: true,
+                meta: _isApple,
+                control: !_isApple,
+              ),
+              onPressed: () {
+                editor.setAlignment(alignment);
+                editorFocusNode?.requestFocus();
+              },
+              child: Text(
+                label,
+                softWrap: false,
+                style: TextStyle(
+                  fontWeight: alignment == current ? FontWeight.w700 : null,
+                ),
+              ),
+            ),
+          ),
+      ],
+      builder: (context, menu, child) => _ToolbarButton(
+        key: const ValueKey('toolbar-align'),
+        icon: _options
+            .firstWhere((o) => o.$1 == (current ?? BlockAlignment.left))
+            .$2,
+        tooltip: 'Alignment',
+        active: current != null && current != BlockAlignment.left,
+        onPressed: enabled
+            ? () => menu.isOpen ? menu.close() : menu.open()
+            : null,
       ),
     );
   }

@@ -437,7 +437,11 @@ class _DocumentBuilder {
 
   /// Open block elements with their `text-align` (or `align`), if any;
   /// a picture inside a centered paragraph is centered.
-  final List<(String, ImageAlign?)> _alignments = [];
+  final List<(String, BlockAlignment?)> _alignments = [];
+
+  /// The innermost open `text-align`, if any.
+  BlockAlignment? get _alignment =>
+      _alignments.reversed.map((a) => a.$2).nonNulls.firstOrNull;
 
   void _image(Map<String, String> attributes) {
     final src = sanitizeImageSrc(attributes['src'] ?? '');
@@ -452,8 +456,11 @@ class _DocumentBuilder {
         width: _imageWidth(attributes['width'] ?? style['width']),
         align:
             _imageAlign(attributes, style) ??
-            _alignments.reversed.map((a) => a.$2).nonNulls.firstOrNull ??
-            ImageAlign.left,
+            switch (_alignment) {
+              BlockAlignment.center => ImageAlign.center,
+              BlockAlignment.right => ImageAlign.right,
+              _ => ImageAlign.left,
+            },
       ),
     );
   }
@@ -507,15 +514,17 @@ class _DocumentBuilder {
   }
 
   /// `text-align` (or the old `align` attribute) of a block element.
-  static ImageAlign? _textAlign(Map<String, String> attributes) {
+  BlockAlignment? _textAlign(String tag, Map<String, String> attributes) {
     final value =
-        (_styleMap(attributes['style'])['text-align'] ?? attributes['align'])
+        (_styleMap(_style(tag, attributes))['text-align'] ??
+                attributes['align'])
             ?.trim()
             .toLowerCase();
     return switch (value) {
-      'left' || 'start' => ImageAlign.left,
-      'center' || 'middle' => ImageAlign.center,
-      'right' || 'end' => ImageAlign.right,
+      'left' || 'start' => BlockAlignment.left,
+      'center' || 'middle' => BlockAlignment.center,
+      'right' || 'end' => BlockAlignment.right,
+      'justify' => BlockAlignment.justify,
       _ => null,
     };
   }
@@ -571,7 +580,7 @@ class _DocumentBuilder {
     if (_blockElements.contains(name)) {
       _breakBlock();
       if (!_voidElements.contains(name) && !tag.selfClosing) {
-        _alignments.add((name, _textAlign(tag.attributes)));
+        _alignments.add((name, _textAlign(name, tag.attributes)));
       }
       if (_containerElements.contains(name)) _containers.add(name);
       if (name == 'pre') {
@@ -621,6 +630,10 @@ class _DocumentBuilder {
           (attributes['face'] ?? '').split(',').first,
         );
         if (family != null) add.add(Mark.fontFamily(family));
+        final color = parseCssColor(attributes['color'] ?? '');
+        if (color != null && color != 0x000000) add.add(Mark.textColor(color));
+      case 'mark':
+        add.add(const Mark.highlight(0xFFFF00));
     }
     final styled = _styleFrame(name, _style(name, attributes));
     if (styled == null) {
@@ -635,6 +648,19 @@ class _DocumentBuilder {
       },
       remove: styled.remove,
     );
+  }
+
+  /// The first colour in a CSS value such as the `background` shorthand.
+  static int? _firstColor(String value) {
+    final whole = parseCssColor(value);
+    if (whole != null) return whole;
+    for (final match in RegExp(
+      r'rgba?\([^)]*\)|#[0-9a-f]+|[a-z]+',
+    ).allMatches(value)) {
+      final color = parseCssColor(match[0]!);
+      if (color != null) return color;
+    }
+    return null;
   }
 
   /// Marks set or cancelled by a `style` attribute.
@@ -683,6 +709,24 @@ class _DocumentBuilder {
           }
           if (words.contains('italic') || words.contains('oblique')) {
             add.add(Mark.italic);
+          }
+        case 'color':
+          // Black is how pages spell the default text colour (Google Docs
+          // sets it on everything), so it means no colour here.
+          final color = parseCssColor(value);
+          if (color == 0x000000) {
+            remove.add(MarkType.textColor);
+          } else if (color != null) {
+            add.add(Mark.textColor(color));
+          }
+        case 'background-color' || 'background':
+          // White, like black text, is the page default; transparent (no
+          // colour) changes nothing.
+          final color = _firstColor(value);
+          if (color == 0xFFFFFF) {
+            remove.add(MarkType.highlight);
+          } else if (color != null) {
+            add.add(Mark.highlight(color));
           }
         case 'font-size':
           final size = parseCssFontSize(value);
@@ -741,7 +785,11 @@ class _DocumentBuilder {
   /// created, so nested block tags don't produce blank lines.
   void _breakBlock({bool force = false}) {
     _atPreStart = false;
-    final format = _currentFormat();
+    var format = _currentFormat();
+    final alignment = _alignment;
+    if (alignment != null && format.type != BlockType.codeBlock) {
+      format = format.copyWith(alignment: alignment);
+    }
     if (format.type != BlockType.codeBlock &&
         _runs.isNotEmpty &&
         _runs.last.text.endsWith(' ')) {
