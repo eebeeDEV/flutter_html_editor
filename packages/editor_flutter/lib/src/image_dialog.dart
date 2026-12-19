@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'blocks/image_block_view.dart';
 import 'editor_controller.dart';
 import 'editor_dialog.dart';
+import 'editor_strings.dart';
 
 /// A picture chosen by the app, e.g. from a file picker: its `src`
 /// (usually a `data:image/...;base64,...` URI, which embeds it in the
@@ -25,12 +26,17 @@ Future<void> showImageDialog(
 }) async {
   final editor = controller.editor;
   final current = editor.selectedImage;
+  // The dialog opens above the app: it gets the texts of where it opens.
+  final strings = EditorStrings.of(context);
   final result = await showDialog<({String src, String alt})>(
     context: context,
-    builder: (context) => _ImageDialog(
-      initial: current,
-      pickImage: pickImage,
-      imageProvider: imageProvider,
+    builder: (context) => EditorStringsScope(
+      strings: strings,
+      child: _ImageDialog(
+        initial: current,
+        pickImage: pickImage,
+        imageProvider: imageProvider,
+      ),
     ),
   );
   if (result != null) {
@@ -65,7 +71,7 @@ class _ImageDialogState extends State<_ImageDialog> {
   late final _alt = TextEditingController(text: widget.initial?.alt ?? '');
 
   /// A picture from [_ImageDialog.pickImage] (or an embedded picture being
-  /// edited), used instead of the address.
+  /// edited, with no name), used instead of the address.
   PickedImage? _picked;
   String? _error;
 
@@ -78,7 +84,7 @@ class _ImageDialogState extends State<_ImageDialog> {
   void initState() {
     super.initState();
     final src = widget.initial?.src;
-    if (_isEmbedded(src)) _picked = (src: src!, name: 'Embedded image');
+    if (_isEmbedded(src)) _picked = (src: src!, name: '');
     _previewSrc = src;
   }
 
@@ -107,7 +113,7 @@ class _ImageDialogState extends State<_ImageDialog> {
     final src = sanitizeImageSrc(picked.src);
     setState(() {
       if (src == null) {
-        _error = 'This file is not a supported picture';
+        _error = EditorStrings.of(context).unsupportedImageFile;
         return;
       }
       _picked = (src: src, name: picked.name);
@@ -127,8 +133,8 @@ class _ImageDialogState extends State<_ImageDialog> {
     if (src == null) {
       setState(
         () => _error = _address.text.trim().isEmpty
-            ? 'Enter an image address'
-            : 'This kind of address is not allowed',
+            ? EditorStrings.of(context).enterImageAddress
+            : EditorStrings.of(context).imageAddressNotAllowed,
       );
       return;
     }
@@ -142,15 +148,16 @@ class _ImageDialogState extends State<_ImageDialog> {
         ? null
         : widget.imageProvider(_previewSrc!);
     final colors = Theme.of(context).colorScheme;
+    final strings = EditorStrings.of(context);
     return EditorDialog(
-      title: widget.initial == null ? 'Insert image' : 'Edit image',
+      title: widget.initial == null ? strings.insertImage : strings.editImage,
       width: 420,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           EditorField(
-            label: picked == null ? 'Image address' : 'Picture',
+            label: picked == null ? strings.imageAddress : strings.picture,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -190,12 +197,14 @@ class _ImageDialogState extends State<_ImageDialog> {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  picked.name,
+                                  picked.name.isEmpty
+                                      ? strings.embeddedImage
+                                      : picked.name,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                               IconButton(
-                                tooltip: 'Use an address instead',
+                                tooltip: strings.useAddressInstead,
                                 visualDensity: VisualDensity.compact,
                                 icon: const Icon(Icons.close, size: 16),
                                 onPressed: () => setState(() {
@@ -212,7 +221,7 @@ class _ImageDialogState extends State<_ImageDialog> {
                   OutlinedButton.icon(
                     onPressed: _pick,
                     icon: const Icon(Icons.upload_file, size: 18),
-                    label: const Text('Choose file…'),
+                    label: Text(strings.chooseFile),
                   ),
                 ],
               ],
@@ -220,11 +229,11 @@ class _ImageDialogState extends State<_ImageDialog> {
           ),
           const SizedBox(height: 14),
           EditorField(
-            label: 'Description (alt text)',
+            label: strings.imageDescription,
             child: TextField(
               controller: _alt,
-              decoration: const InputDecoration(
-                hintText: 'What the picture shows, for screen readers',
+              decoration: InputDecoration(
+                hintText: strings.imageDescriptionHint,
               ),
               onSubmitted: (_) => _apply(),
             ),
@@ -246,7 +255,7 @@ class _ImageDialogState extends State<_ImageDialog> {
                     fit: BoxFit.contain,
                     errorBuilder: (context, error, stack) => Center(
                       child: Text(
-                        "The picture can't be loaded",
+                        strings.imageCantLoad,
                         style: TextStyle(color: colors.onSurfaceVariant),
                       ),
                     ),
@@ -260,11 +269,11 @@ class _ImageDialogState extends State<_ImageDialog> {
       actions: [
         OutlinedButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(strings.cancel),
         ),
         FilledButton(
           onPressed: _apply,
-          child: Text(widget.initial == null ? 'Insert' : 'Save'),
+          child: Text(widget.initial == null ? strings.insert : strings.save),
         ),
       ],
     );

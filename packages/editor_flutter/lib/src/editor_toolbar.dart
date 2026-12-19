@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'editor_controller.dart';
 import 'editor_dialog.dart';
+import 'editor_strings.dart';
 import 'image_dialog.dart';
 
 /// Formatting toolbar: undo/redo, block type, font and size, bold, italic,
@@ -204,6 +205,7 @@ class _EditorToolbarState extends State<EditorToolbar>
         (defaultTargetPlatform == TargetPlatform.android ||
             defaultTargetPlatform == TargetPlatform.iOS);
     if (!collapsible && !keyboardShown) return buttons;
+    final strings = EditorStrings.of(context);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -223,7 +225,7 @@ class _EditorToolbarState extends State<EditorToolbar>
                   child: _ToolbarButton(
                     key: const ValueKey('toolbar-hide-keyboard'),
                     icon: Icons.keyboard_hide_outlined,
-                    tooltip: 'Hide keyboard',
+                    tooltip: strings.hideKeyboard,
                     onPressed: _hideKeyboard,
                   ),
                 ),
@@ -231,7 +233,9 @@ class _EditorToolbarState extends State<EditorToolbar>
                 _ToolbarButton(
                   key: const ValueKey('toolbar-collapse'),
                   icon: _collapsed ? Icons.expand_more : Icons.expand_less,
-                  tooltip: _collapsed ? 'Show all tools' : 'Collapse toolbar',
+                  tooltip: _collapsed
+                      ? strings.showAllTools
+                      : strings.collapseToolbar,
                   onPressed: () => setState(() => _collapsed = !_collapsed),
                 ),
             ],
@@ -246,6 +250,7 @@ class _EditorToolbarState extends State<EditorToolbar>
       listenable: Listenable.merge([controller, controller.find]),
       builder: (context, _) {
         final editor = controller.editor;
+        final strings = EditorStrings.of(context);
         Widget mark(IconData icon, String label, String keys, Mark m) =>
             _ToolbarButton(
               icon: icon,
@@ -264,12 +269,12 @@ class _EditorToolbarState extends State<EditorToolbar>
         final children = <Widget>[
           _ToolbarButton(
             icon: Icons.undo,
-            tooltip: 'Undo (${_shortcut('Z')})',
+            tooltip: '${strings.undo} (${_shortcut('Z')})',
             onPressed: editor.canUndo ? editor.undo : null,
           ),
           _ToolbarButton(
             icon: Icons.redo,
-            tooltip: 'Redo (${_shortcut('Shift+Z')})',
+            tooltip: '${strings.redo} (${_shortcut('Shift+Z')})',
             onPressed: editor.canRedo ? editor.redo : null,
           ),
           const _Separator(),
@@ -282,7 +287,7 @@ class _EditorToolbarState extends State<EditorToolbar>
               controller: controller,
               editorFocusNode: editorFocusNode,
               type: MarkType.fontFamily,
-              tooltip: 'Font',
+              tooltip: strings.font,
               width: 140,
               options: [for (final f in fontFamilies) Mark.fontFamily(f)],
               label: (mark) => mark.fontFamily!,
@@ -293,22 +298,22 @@ class _EditorToolbarState extends State<EditorToolbar>
               controller: controller,
               editorFocusNode: editorFocusNode,
               type: MarkType.fontSize,
-              tooltip: 'Font size',
-              width: 92,
+              tooltip: strings.fontSize,
+              width: 118,
               options: [for (final px in fontSizes) Mark.fontSize(px)],
               label: (mark) => formatCssPx(mark.fontSize!).replaceAll('px', ''),
             ),
           const _Separator(),
-          mark(Icons.format_bold, 'Bold', 'B', Mark.bold),
-          mark(Icons.format_italic, 'Italic', 'I', Mark.italic),
-          mark(Icons.format_underlined, 'Underline', 'U', Mark.underline),
+          mark(Icons.format_bold, strings.bold, 'B', Mark.bold),
+          mark(Icons.format_italic, strings.italic, 'I', Mark.italic),
+          mark(Icons.format_underlined, strings.underline, 'U', Mark.underline),
           mark(
             Icons.format_strikethrough,
-            'Strikethrough',
+            strings.strikethrough,
             'Shift+X',
             Mark.strikethrough,
           ),
-          mark(Icons.code, 'Inline code', 'E', Mark.code),
+          mark(Icons.code, strings.inlineCode, 'E', Mark.code),
           if (textColors.isNotEmpty)
             _ColorMenu(
               key: const ValueKey('toolbar-text-color'),
@@ -328,25 +333,25 @@ class _EditorToolbarState extends State<EditorToolbar>
           const _Separator(),
           block(
             Icons.format_list_bulleted,
-            'Bulleted list',
+            strings.bulletedList,
             'Shift+8',
             BlockType.bulletList,
           ),
           block(
             Icons.format_list_numbered,
-            'Numbered list',
+            strings.numberedList,
             'Shift+7',
             BlockType.numberedList,
           ),
-          block(Icons.format_quote, 'Quote', 'Shift+9', BlockType.quote),
+          block(Icons.format_quote, strings.quote, 'Shift+9', BlockType.quote),
           _ToolbarButton(
             icon: Icons.format_indent_decrease,
-            tooltip: 'Decrease indent (Shift+Tab)',
+            tooltip: '${strings.decreaseIndent} (Shift+Tab)',
             onPressed: inList ? editor.outdent : null,
           ),
           _ToolbarButton(
             icon: Icons.format_indent_increase,
-            tooltip: 'Increase indent (Tab)',
+            tooltip: '${strings.increaseIndent} (Tab)',
             onPressed: inList ? editor.indent : null,
           ),
           _AlignmentMenu(
@@ -356,7 +361,7 @@ class _EditorToolbarState extends State<EditorToolbar>
           const _Separator(),
           _ToolbarButton(
             icon: Icons.link,
-            tooltip: 'Link (${_shortcut('K')})',
+            tooltip: '${strings.link} (${_shortcut('K')})',
             active: editor.isMarkActive(MarkType.link),
             onPressed: () =>
                 showLinkDialog(context, controller, refocus: editorFocusNode),
@@ -364,8 +369,8 @@ class _EditorToolbarState extends State<EditorToolbar>
           _ToolbarButton(
             icon: Icons.image_outlined,
             tooltip: editor.selectedImage == null
-                ? 'Insert image'
-                : 'Edit image',
+                ? strings.insertImage
+                : strings.editImage,
             active: editor.selectedImage != null,
             onPressed:
                 onImageRequested ??
@@ -383,15 +388,15 @@ class _EditorToolbarState extends State<EditorToolbar>
           ),
           _ToolbarButton(
             icon: Icons.format_clear,
-            tooltip: 'Clear formatting (${_shortcut(r'\')})',
+            tooltip: '${strings.clearFormatting} (${_shortcut(r'\')})',
             onPressed: editor.clearFormatting,
           ),
           _ToolbarButton(
             key: const ValueKey('toolbar-find'),
             icon: Icons.search,
             tooltip: controller.readOnly
-                ? 'Find (${_shortcut('F')})'
-                : 'Find and replace (${_shortcut('F')})',
+                ? '${strings.find} (${_shortcut('F')})'
+                : '${strings.findAndReplace} (${_shortcut('F')})',
             active: controller.find.isOpen,
             onPressed: () => controller.find.isOpen
                 ? controller.find.close()
@@ -463,7 +468,10 @@ class _MarkValueMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (:mark, :mixed) = controller.editor.markOfType(type);
-    final current = mixed ? '' : (mark == null ? 'Default' : label(mark));
+    final strings = EditorStrings.of(context);
+    final current = mixed
+        ? ''
+        : (mark == null ? strings.defaultOption : label(mark));
     // Null can't be a menu value (it means "cancelled"), so "Default" is
     // represented by an empty list.
     return _Dropdown<List<Mark>>(
@@ -484,7 +492,7 @@ class _MarkValueMenu extends StatelessWidget {
         PopupMenuItem(
           value: const [],
           child: Text(
-            'Default',
+            strings.defaultOption,
             style: TextStyle(
               fontWeight: !mixed && mark == null ? FontWeight.w700 : null,
             ),
@@ -513,29 +521,34 @@ class _BlockTypeMenu extends StatelessWidget {
   final EditorController controller;
   final FocusNode? editorFocusNode;
 
-  static const _labels = {
-    BlockType.paragraph: ('Normal text', '0'),
-    BlockType.heading1: ('Heading 1', '1'),
-    BlockType.heading2: ('Heading 2', '2'),
-    BlockType.heading3: ('Heading 3', '3'),
-    BlockType.codeBlock: ('Code block', 'C'),
-    BlockType.caption: ('Caption', null),
+  static Map<BlockType, (String, String?)> _labels(EditorStrings strings) => {
+    BlockType.paragraph: (strings.normalText, '0'),
+    BlockType.heading1: (strings.heading(1), '1'),
+    BlockType.heading2: (strings.heading(2), '2'),
+    BlockType.heading3: (strings.heading(3), '3'),
+    BlockType.codeBlock: (strings.codeBlock, 'C'),
+    BlockType.caption: (strings.caption, null),
   };
 
   @override
   Widget build(BuildContext context) {
+    final strings = EditorStrings.of(context);
+    final labels = _labels(strings);
     final types = controller.editor.selectedBlocks.map((b) => b.type).toSet();
     final current = types.length == 1 ? types.single : null;
     final label = types.isEmpty
-        ? (controller.editor.selectedTable != null ? 'Table' : 'Image')
-        : _labels[current]?.$1 ?? (current == null ? 'Mixed' : 'Normal text');
+        ? (controller.editor.selectedTable != null
+              ? strings.table
+              : strings.image)
+        : labels[current]?.$1 ??
+              (current == null ? strings.mixed : strings.normalText);
     final alt =
         defaultTargetPlatform == TargetPlatform.macOS ||
             defaultTargetPlatform == TargetPlatform.iOS
         ? '⌥'
         : 'Alt+';
     return _Dropdown<BlockType>(
-      tooltip: 'Text style',
+      tooltip: strings.textStyle,
       label: label,
       width: 132,
       initialValue: current,
@@ -545,7 +558,7 @@ class _BlockTypeMenu extends StatelessWidget {
       },
       onCanceled: () => editorFocusNode?.requestFocus(),
       itemBuilder: (context) => [
-        for (final MapEntry(key: type, value: (name, key)) in _labels.entries)
+        for (final MapEntry(key: type, value: (name, key)) in labels.entries)
           PopupMenuItem(
             value: type,
             child: Row(
@@ -751,6 +764,7 @@ class _ColorMenuState extends State<_ColorMenu> {
     final scheme = theme.colorScheme;
     final (:mark, :mixed) = widget.controller.editor.markOfType(widget.type);
     final current = mark?.rgb;
+    final strings = EditorStrings.of(context);
     return MenuAnchor(
       controller: _menu,
       alignmentOffset: const Offset(0, 6),
@@ -776,7 +790,9 @@ class _ColorMenuState extends State<_ColorMenu> {
                   _isText ? Icons.format_color_reset : Icons.block,
                   size: 18,
                 ),
-                label: Text(_isText ? 'Default colour' : 'No highlight'),
+                label: Text(
+                  _isText ? strings.defaultColour : strings.noHighlight,
+                ),
                 style: TextButton.styleFrom(
                   textStyle: TextStyle(
                     fontWeight: !mixed && current == null
@@ -798,7 +814,7 @@ class _ColorMenuState extends State<_ColorMenu> {
       ],
       builder: (context, menu, child) => _ToolbarButton(
         icon: _isText ? Icons.format_color_text : Icons.border_color_outlined,
-        tooltip: _isText ? 'Text colour' : 'Highlight',
+        tooltip: _isText ? strings.textColour : strings.highlight,
         bar: current != null
             ? Color(0xFF000000 | current)
             : mixed
@@ -900,29 +916,29 @@ class _AlignmentMenu extends StatelessWidget {
   final EditorController controller;
   final FocusNode? editorFocusNode;
 
-  static const _options = [
+  static final _options = [
     (
       BlockAlignment.left,
       Icons.format_align_left,
-      'Align left',
+      (EditorStrings s) => s.alignLeft,
       LogicalKeyboardKey.keyL,
     ),
     (
       BlockAlignment.center,
       Icons.format_align_center,
-      'Center',
+      (EditorStrings s) => s.center,
       LogicalKeyboardKey.keyE,
     ),
     (
       BlockAlignment.right,
       Icons.format_align_right,
-      'Align right',
+      (EditorStrings s) => s.alignRight,
       LogicalKeyboardKey.keyR,
     ),
     (
       BlockAlignment.justify,
       Icons.format_align_justify,
-      'Justify',
+      (EditorStrings s) => s.justify,
       LogicalKeyboardKey.keyJ,
     ),
   ];
@@ -933,6 +949,7 @@ class _AlignmentMenu extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final current = editor.alignment;
     final enabled = editor.selectedBlocks.isNotEmpty;
+    final strings = EditorStrings.of(context);
     return MenuAnchor(
       alignmentOffset: const Offset(0, 6),
       style: MenuStyle(
@@ -965,7 +982,7 @@ class _AlignmentMenu extends StatelessWidget {
                 editorFocusNode?.requestFocus();
               },
               child: Text(
-                label,
+                label(strings),
                 softWrap: false,
                 style: TextStyle(
                   fontWeight: alignment == current ? FontWeight.w700 : null,
@@ -979,7 +996,7 @@ class _AlignmentMenu extends StatelessWidget {
         icon: _options
             .firstWhere((o) => o.$1 == (current ?? BlockAlignment.left))
             .$2,
-        tooltip: 'Alignment',
+        tooltip: strings.alignment,
         active: current != null && current != BlockAlignment.left,
         onPressed: enabled
             ? () => menu.isOpen ? menu.close() : menu.open()
@@ -1036,7 +1053,7 @@ class _TableMenuState extends State<_TableMenu> {
           TextButton.icon(
             key: const ValueKey('cell-color-none'),
             icon: const Icon(Icons.block, size: 18),
-            label: const Text('No colour'),
+            label: Text(EditorStrings.of(context).noColour),
             onPressed: () => pick(null),
           ),
           const SizedBox(height: 4),
@@ -1061,6 +1078,7 @@ class _TableMenuState extends State<_TableMenu> {
     }
 
     final colors = Theme.of(context).colorScheme;
+    final strings = EditorStrings.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
       child: Column(
@@ -1071,11 +1089,11 @@ class _TableMenuState extends State<_TableMenu> {
             mainAxisSize: MainAxisSize.min,
             spacing: 6,
             children: [
-              for (final (width, label) in const [
-                (0.0, 'None'),
-                (1.0, 'Thin'),
-                (2.0, 'Medium'),
-                (3.0, 'Thick'),
+              for (final (width, label) in [
+                (0.0, strings.none),
+                (1.0, strings.borderThin),
+                (2.0, strings.borderMedium),
+                (3.0, strings.borderThick),
               ])
                 _BorderWidthChoice(
                   key: ValueKey('border-width-${width.toInt()}'),
@@ -1102,14 +1120,14 @@ class _TableMenuState extends State<_TableMenu> {
             ),
           ],
           const SizedBox(height: 12),
-          Text('Corners', style: Theme.of(context).textTheme.labelMedium),
+          Text(strings.corners, style: Theme.of(context).textTheme.labelMedium),
           const SizedBox(height: 6),
           Row(
             mainAxisSize: MainAxisSize.min,
             spacing: 6,
             children: [
-              for (final (radius, label) in const [
-                (0.0, 'None'),
+              for (final (radius, label) in [
+                (0.0, strings.none),
                 (4.0, 'S'),
                 (8.0, 'M'),
                 (12.0, 'L'),
@@ -1137,6 +1155,7 @@ class _TableMenuState extends State<_TableMenu> {
     final table = editor.selectedTable;
     final inCell = editor.selectedCell != null;
     final colors = Theme.of(context).colorScheme;
+    final strings = EditorStrings.of(context);
 
     MenuItemButton item(
       IconData icon,
@@ -1175,52 +1194,52 @@ class _TableMenuState extends State<_TableMenu> {
           : [
               item(
                 Icons.vertical_align_top,
-                'Insert row above',
+                strings.insertRowAbove,
                 editor.insertTableRow,
                 enabled: inCell,
               ),
               item(
                 Icons.vertical_align_bottom,
-                'Insert row below',
+                strings.insertRowBelow,
                 () => editor.insertTableRow(below: true),
                 enabled: inCell,
               ),
               item(
                 Icons.border_left,
-                'Insert column left',
+                strings.insertColumnLeft,
                 editor.insertTableColumn,
                 enabled: inCell,
               ),
               item(
                 Icons.border_right,
-                'Insert column right',
+                strings.insertColumnRight,
                 () => editor.insertTableColumn(after: true),
                 enabled: inCell,
               ),
               const Divider(height: 8),
               item(
                 Icons.table_rows_outlined,
-                'Delete row',
+                strings.deleteRow,
                 editor.deleteTableRows,
                 enabled: inCell,
               ),
               item(
                 Icons.view_column_outlined,
-                'Delete column',
+                strings.deleteColumn,
                 editor.deleteTableColumns,
                 enabled: inCell,
               ),
               const Divider(height: 8),
               item(
                 Icons.call_merge,
-                'Merge cells',
+                strings.mergeCells,
                 editor.mergeCells,
                 enabled: editor.canMergeCells,
                 key: const ValueKey('table-merge'),
               ),
               item(
                 Icons.call_split,
-                'Split cell',
+                strings.splitCell,
                 editor.splitCells,
                 enabled: editor.canSplitCells,
                 key: const ValueKey('table-split'),
@@ -1231,7 +1250,7 @@ class _TableMenuState extends State<_TableMenu> {
                   leadingIcon: const Icon(Icons.format_color_fill, size: 20),
                   // No submenu (so the item is disabled) outside a cell.
                   menuChildren: inCell ? [_cellColors(editor)] : const [],
-                  child: const Text('Cell colour'),
+                  child: Text(strings.cellColour),
                 ),
               SubmenuButton(
                 key: const ValueKey('table-vertical-align'),
@@ -1239,17 +1258,21 @@ class _TableMenuState extends State<_TableMenu> {
                 // No submenu (so the item is disabled) outside a cell.
                 menuChildren: [
                   if (inCell)
-                    for (final (align, icon, label) in const [
-                      (CellVerticalAlign.top, Icons.vertical_align_top, 'Top'),
+                    for (final (align, icon, label) in [
+                      (
+                        CellVerticalAlign.top,
+                        Icons.vertical_align_top,
+                        strings.alignTop,
+                      ),
                       (
                         CellVerticalAlign.middle,
                         Icons.vertical_align_center,
-                        'Middle',
+                        strings.alignMiddle,
                       ),
                       (
                         CellVerticalAlign.bottom,
                         Icons.vertical_align_bottom,
-                        'Bottom',
+                        strings.alignBottom,
                       ),
                     ])
                       RadioMenuButton<CellVerticalAlign?>(
@@ -1263,19 +1286,19 @@ class _TableMenuState extends State<_TableMenu> {
                         child: Text(label),
                       ),
                 ],
-                child: const Text('Vertical alignment'),
+                child: Text(strings.verticalAlignment),
               ),
               SubmenuButton(
                 key: const ValueKey('table-cell-padding'),
                 leadingIcon: const Icon(Icons.padding_outlined, size: 20),
                 menuChildren: [
-                  for (final (padding, label) in const [
-                    (null, 'Default'),
-                    (0.0, 'None'),
-                    (4.0, 'Small (4px)'),
-                    (8.0, 'Medium (8px)'),
-                    (12.0, 'Large (12px)'),
-                    (16.0, 'Extra large (16px)'),
+                  for (final (padding, label) in [
+                    (null, strings.defaultOption),
+                    (0.0, strings.none),
+                    (4.0, '${strings.paddingSmall} (4px)'),
+                    (8.0, '${strings.paddingMedium} (8px)'),
+                    (12.0, '${strings.paddingLarge} (12px)'),
+                    (16.0, '${strings.paddingExtraLarge} (16px)'),
                   ])
                     RadioMenuButton<double?>(
                       key: ValueKey(
@@ -1289,25 +1312,29 @@ class _TableMenuState extends State<_TableMenu> {
                       child: Text(label),
                     ),
                 ],
-                child: const Text('Cell padding'),
+                child: Text(strings.cellPadding),
               ),
               SubmenuButton(
                 key: const ValueKey('table-borders'),
                 leadingIcon: const Icon(Icons.border_all, size: 20),
                 menuChildren: [_borders(editor, table)],
-                child: const Text('Borders'),
+                child: Text(strings.borders),
               ),
               const Divider(height: 8),
               CheckboxMenuButton(
                 value: table.headerRow,
                 onChanged: (_) => _run(editor.toggleTableHeaderRow),
-                child: const Text('Header row'),
+                child: Text(strings.headerRow),
               ),
-              item(Icons.delete_outline, 'Delete table', editor.deleteTable),
+              item(
+                Icons.delete_outline,
+                strings.deleteTable,
+                editor.deleteTable,
+              ),
             ],
       builder: (context, menu, child) => _ToolbarButton(
         icon: Icons.table_chart_outlined,
-        tooltip: table == null ? 'Insert table' : 'Table',
+        tooltip: table == null ? strings.insertTable : strings.table,
         active: table != null,
         onPressed: () => menu.isOpen ? menu.close() : menu.open(),
       ),
@@ -1389,7 +1416,9 @@ class _CornerChoice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Tooltip(
-    message: radius == 0 ? 'Square corners' : '${radius.toInt()}px corners',
+    message: radius == 0
+        ? EditorStrings.of(context).squareCorners
+        : EditorStrings.of(context).roundCorners(radius.toInt()),
     child: InkWell(
       borderRadius: BorderRadius.circular(6),
       onTap: onTap,
@@ -1501,7 +1530,7 @@ class _TableSizePickerState extends State<_TableSizePicker> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '$_pickedRows × $_pickedColumns table',
+            EditorStrings.of(context).tableSize(_pickedRows, _pickedColumns),
             style: Theme.of(context).textTheme.labelLarge,
           ),
           const SizedBox(height: 8),
@@ -1572,9 +1601,14 @@ Future<void> showLinkDialog(
 }) async {
   final editor = controller.editor;
   final current = editor.linkAtSelection;
+  // The dialog opens above the app: it gets the texts of where it opens.
+  final strings = EditorStrings.of(context);
   final result = await showDialog<_LinkResult>(
     context: context,
-    builder: (context) => _LinkDialog(initial: current),
+    builder: (context) => EditorStringsScope(
+      strings: strings,
+      child: _LinkDialog(initial: current),
+    ),
   );
   switch (result) {
     case _LinkResult(:final href):
@@ -1612,8 +1646,9 @@ class _LinkDialogState extends State<_LinkDialog> {
 
   void _apply() {
     var input = _text.text.trim();
+    final strings = EditorStrings.of(context);
     if (input.isEmpty) {
-      setState(() => _error = 'Enter a URL');
+      setState(() => _error = strings.enterLinkAddress);
       return;
     }
     final looksLikeDomain =
@@ -1623,47 +1658,50 @@ class _LinkDialogState extends State<_LinkDialog> {
     if (looksLikeDomain) input = 'https://$input';
     final href = sanitizeHref(input);
     if (href == null) {
-      setState(() => _error = 'This kind of link is not allowed');
+      setState(() => _error = strings.linkNotAllowed);
       return;
     }
     Navigator.of(context).pop(_LinkResult(href));
   }
 
   @override
-  Widget build(BuildContext context) => EditorDialog(
-    title: widget.initial == null ? 'Add link' : 'Edit link',
-    content: EditorField(
-      label: 'Address',
-      child: TextField(
-        controller: _text,
-        autofocus: true,
-        keyboardType: TextInputType.url,
-        decoration: InputDecoration(
-          hintText: 'https://example.com',
-          errorText: _error,
-        ),
-        onChanged: (_) {
-          if (_error != null) setState(() => _error = null);
-        },
-        onSubmitted: (_) => _apply(),
-      ),
-    ),
-    actions: [
-      if (widget.initial != null) ...[
-        TextButton(
-          style: TextButton.styleFrom(
-            foregroundColor: Theme.of(context).colorScheme.error,
+  Widget build(BuildContext context) {
+    final strings = EditorStrings.of(context);
+    return EditorDialog(
+      title: widget.initial == null ? strings.addLink : strings.editLink,
+      content: EditorField(
+        label: strings.linkAddress,
+        child: TextField(
+          controller: _text,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          decoration: InputDecoration(
+            hintText: 'https://example.com',
+            errorText: _error,
           ),
-          onPressed: () => Navigator.of(context).pop(const _LinkResult(null)),
-          child: const Text('Remove link'),
+          onChanged: (_) {
+            if (_error != null) setState(() => _error = null);
+          },
+          onSubmitted: (_) => _apply(),
         ),
-        const Spacer(),
-      ],
-      OutlinedButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
       ),
-      FilledButton(onPressed: _apply, child: const Text('Apply')),
-    ],
-  );
+      actions: [
+        if (widget.initial != null) ...[
+          TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(context).pop(const _LinkResult(null)),
+            child: Text(strings.removeLink),
+          ),
+          const Spacer(),
+        ],
+        OutlinedButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(strings.cancel),
+        ),
+        FilledButton(onPressed: _apply, child: Text(strings.apply)),
+      ],
+    );
+  }
 }

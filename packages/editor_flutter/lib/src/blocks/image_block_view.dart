@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../editor_strings.dart';
 import 'block_box.dart';
 
 /// Turns an image block's `src` into something Flutter can draw, or null if
@@ -327,6 +328,7 @@ class _ImageBar extends StatelessWidget {
         backgroundColor: active ? colors.secondaryContainer : null,
       ),
     );
+    final strings = EditorStrings.of(context);
     return ExcludeFocus(
       child: Material(
         color: colors.surfaceContainerHigh,
@@ -337,28 +339,31 @@ class _ImageBar extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (final (value, icon, label)
-                  in const <(ImageAlign, Object, String)>[
-                    (ImageAlign.left, Icons.format_align_left, 'Align left'),
-                    (ImageAlign.center, Icons.format_align_center, 'Center'),
-                    (ImageAlign.right, Icons.format_align_right, 'Align right'),
-                    (
-                      ImageAlign.floatLeft,
-                      _WrapIcon(right: false),
-                      'Wrap text, picture left',
-                    ),
-                    (
-                      ImageAlign.floatRight,
-                      _WrapIcon(right: true),
-                      'Wrap text, picture right',
-                    ),
-                  ])
+              for (final (value, icon, label) in <(ImageAlign, Object, String)>[
+                (ImageAlign.left, Icons.format_align_left, strings.alignLeft),
+                (ImageAlign.center, Icons.format_align_center, strings.center),
+                (
+                  ImageAlign.right,
+                  Icons.format_align_right,
+                  strings.alignRight,
+                ),
+                (
+                  ImageAlign.floatLeft,
+                  const _WrapIcon(right: false),
+                  strings.wrapTextPictureLeft,
+                ),
+                (
+                  ImageAlign.floatRight,
+                  const _WrapIcon(right: true),
+                  strings.wrapTextPictureRight,
+                ),
+              ])
                 // The wrap button that is on turns wrapping off again,
                 // leaving the picture at its side.
                 button(
                   icon,
                   value.isFloat && value == align
-                      ? 'Stop wrapping text'
+                      ? strings.stopWrapping
                       : label,
                   onAlign == null
                       ? null
@@ -367,11 +372,11 @@ class _ImageBar extends StatelessWidget {
                 ),
               if (onCaption != null || onEdit != null) const SizedBox(width: 4),
               if (onCaption != null)
-                button(Icons.short_text, 'Caption', onCaption),
+                button(Icons.short_text, strings.caption, onCaption),
               if (onEdit != null)
-                button(Icons.edit_outlined, 'Edit image', onEdit),
+                button(Icons.edit_outlined, strings.editImage, onEdit),
               if (onDelete != null)
-                button(Icons.delete_outline, 'Delete image', onDelete),
+                button(Icons.delete_outline, strings.deleteImage, onDelete),
             ],
           ),
         ),
@@ -476,7 +481,9 @@ class _Unavailable extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              image.alt.isEmpty ? "Image can't be shown" : image.alt,
+              image.alt.isEmpty
+                  ? EditorStrings.of(context).imageCantShow
+                  : image.alt,
               style: TextStyle(color: colors.onSurfaceVariant),
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
