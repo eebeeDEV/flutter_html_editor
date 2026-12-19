@@ -27,6 +27,7 @@ class EditorToolbar extends StatefulWidget {
     this.textColors = defaultTextColors,
     this.highlightColors = defaultHighlightColors,
     this.cellColors = defaultCellColors,
+    this.borderColors = defaultBorderColors,
     this.backgroundColor,
     this.padding = EdgeInsets.zero,
     this.onImageRequested,
@@ -78,6 +79,15 @@ class EditorToolbar extends StatefulWidget {
     Color(0xFFF8BBD0), Color(0xFFD7CCC8), Color(0xFFCFD8DC),
   ];
 
+  /// Colours offered for a table's lines: greys first (the light grey of
+  /// new tables among them), then darker colours.
+  static const defaultBorderColors = <Color>[
+    Color(0xFF000000), Color(0xFF5F6368), Color(0xFF9AA0A6), //
+    Color(0xFFBFBFBF), Color(0xFFE0E0E0), Color(0xFFC62828),
+    Color(0xFFE65100), Color(0xFFF9A825), Color(0xFF2E7D32),
+    Color(0xFF00838F), Color(0xFF1565C0), Color(0xFF6A1B9A),
+  ];
+
   final EditorController controller;
 
   /// Font family names for the font picker; empty hides it. Defaults to
@@ -97,6 +107,9 @@ class EditorToolbar extends StatefulWidget {
   /// Swatches for a table cell's background, in the table menu; empty
   /// hides that item.
   final List<Color> cellColors;
+
+  /// Swatches for a table's lines, in the table menu's Borders item.
+  final List<Color> borderColors;
 
   /// Focused again after the link dialog closes.
   final FocusNode? editorFocusNode;
@@ -361,6 +374,7 @@ class _EditorToolbarState extends State<EditorToolbar>
             controller: controller,
             editorFocusNode: editorFocusNode,
             cellColors: widget.cellColors,
+            borderColors: widget.borderColors,
           ),
           _ToolbarButton(
             icon: Icons.format_clear,
@@ -974,11 +988,13 @@ class _TableMenu extends StatefulWidget {
     required this.controller,
     this.editorFocusNode,
     this.cellColors = const [],
+    this.borderColors = const [],
   });
 
   final EditorController controller;
   final FocusNode? editorFocusNode;
   final List<Color> cellColors;
+  final List<Color> borderColors;
 
   @override
   State<_TableMenu> createState() => _TableMenuState();
@@ -1020,6 +1036,87 @@ class _TableMenuState extends State<_TableMenu> {
             colors: widget.cellColors,
             current: current,
             onPick: pick,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The table's lines: none, thin, medium or thick, their colour and
+  /// how round the outer corners are.
+  Widget _borders(Editor editor, TableBlock table) {
+    void apply({double? width, int? color, double? radius}) {
+      _menu.close();
+      _run(
+        () => editor.setTableBorder(width: width, color: color, radius: radius),
+      );
+    }
+
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 6,
+            children: [
+              for (final (width, label) in const [
+                (0.0, 'None'),
+                (1.0, 'Thin'),
+                (2.0, 'Medium'),
+                (3.0, 'Thick'),
+              ])
+                _BorderWidthChoice(
+                  key: ValueKey('border-width-${width.toInt()}'),
+                  width: width,
+                  label: label,
+                  selected: table.borderWidth == width,
+                  color: colors.onSurface,
+                  selectedColor: colors.primary,
+                  onTap: () => apply(width: width),
+                ),
+            ],
+          ),
+          if (widget.borderColors.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _SwatchGrid(
+              colors: widget.borderColors,
+              current: table.hasBorder ? table.borderColor : null,
+              // Choosing a colour for a table without lines gives it thin
+              // ones.
+              onPick: (color) => apply(
+                color: color.toARGB32() & 0xFFFFFF,
+                width: table.hasBorder ? null : 1,
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Text('Corners', style: Theme.of(context).textTheme.labelMedium),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 6,
+            children: [
+              for (final (radius, label) in const [
+                (0.0, 'None'),
+                (4.0, 'S'),
+                (8.0, 'M'),
+                (12.0, 'L'),
+                (16.0, 'XL'),
+              ])
+                _CornerChoice(
+                  key: ValueKey('corner-radius-${radius.toInt()}'),
+                  radius: radius,
+                  label: label,
+                  selected: table.cornerRadius == radius,
+                  color: colors.onSurface,
+                  selectedColor: colors.primary,
+                  onTap: () => apply(radius: radius),
+                ),
+            ],
           ),
         ],
       ),
@@ -1128,6 +1225,12 @@ class _TableMenuState extends State<_TableMenu> {
                   menuChildren: inCell ? [_cellColors(editor)] : const [],
                   child: const Text('Cell colour'),
                 ),
+              SubmenuButton(
+                key: const ValueKey('table-borders'),
+                leadingIcon: const Icon(Icons.border_all, size: 20),
+                menuChildren: [_borders(editor, table)],
+                child: const Text('Borders'),
+              ),
               const Divider(height: 8),
               CheckboxMenuButton(
                 value: table.headerRow,
@@ -1144,6 +1247,153 @@ class _TableMenuState extends State<_TableMenu> {
       ),
     );
   }
+}
+
+/// One of the border widths in the Borders item: a sample line (dashed
+/// for none) over its name.
+class _BorderWidthChoice extends StatelessWidget {
+  const _BorderWidthChoice({
+    super.key,
+    required this.width,
+    required this.label,
+    required this.selected,
+    required this.color,
+    required this.selectedColor,
+    required this.onTap,
+  });
+
+  final double width;
+  final String label;
+  final bool selected;
+  final Color color;
+  final Color selectedColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    borderRadius: BorderRadius.circular(6),
+    onTap: onTap,
+    child: Container(
+      width: 58,
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: selected ? selectedColor : color.withValues(alpha: 0.2),
+          width: selected ? 2 : 1,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 32,
+            height: 10,
+            child: CustomPaint(
+              painter: _LineSample(width: width, color: color),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(label, style: const TextStyle(fontSize: 12)),
+        ],
+      ),
+    ),
+  );
+}
+
+/// One of the corner sizes in the Borders item: a sample corner over its
+/// name.
+class _CornerChoice extends StatelessWidget {
+  const _CornerChoice({
+    super.key,
+    required this.radius,
+    required this.label,
+    required this.selected,
+    required this.color,
+    required this.selectedColor,
+    required this.onTap,
+  });
+
+  final double radius;
+  final String label;
+  final bool selected;
+  final Color color;
+  final Color selectedColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: radius == 0 ? 'Square corners' : '${radius.toInt()}px corners',
+    child: InkWell(
+      borderRadius: BorderRadius.circular(6),
+      onTap: onTap,
+      child: Container(
+        width: 44,
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: selected ? selectedColor : color.withValues(alpha: 0.2),
+            width: selected ? 2 : 1,
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // The top-left corner of a box with that radius.
+            SizedBox(
+              width: 22,
+              height: 16,
+              child: ClipRect(
+                child: OverflowBox(
+                  alignment: Alignment.topLeft,
+                  maxWidth: 40,
+                  maxHeight: 40,
+                  child: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(radius),
+                      border: Border.all(color: color, width: 1.5),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(label, style: const TextStyle(fontSize: 12)),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _LineSample extends CustomPainter {
+  _LineSample({required this.width, required this.color});
+
+  final double width;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final y = size.height / 2;
+    if (width == 0) {
+      final paint = Paint()..color = color.withValues(alpha: 0.4);
+      for (var x = 0.0; x < size.width; x += 6) {
+        canvas.drawRect(Rect.fromLTWH(x, y - 0.5, 3, 1), paint);
+      }
+      return;
+    }
+    canvas.drawRect(
+      Rect.fromLTWH(0, y - width / 2, size.width, width),
+      Paint()..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_LineSample old) =>
+      old.width != width || old.color != color;
 }
 
 /// A grid of squares: hover (or drag a finger) to choose how many rows and

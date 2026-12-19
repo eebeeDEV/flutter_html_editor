@@ -616,6 +616,7 @@ void main() {
         TableBlock(
           id: 't',
           headerRow: true,
+          borderWidth: 0,
           rows: [
             [cell('a', 'A'), cell('b', 'B')],
             [
@@ -955,7 +956,8 @@ void main() {
       expect(
         html,
         contains(
-          '<table style="width: 400px">\n<colgroup>'
+          '<table style="width: 400px; border-collapse: collapse">\n'
+          '<colgroup>'
           '<col style="width: 100px"><col style="width: 300px"></colgroup>',
         ),
       );

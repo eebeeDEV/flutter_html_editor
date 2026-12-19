@@ -372,6 +372,9 @@ void main() {
     Future<void> choose(String label) async {
       await tester.tap(find.byTooltip('Table'));
       await tester.pumpAndSettle();
+      // The menu scrolls when it is taller than the window.
+      await tester.ensureVisible(find.text(label));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
     }

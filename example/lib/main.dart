@@ -56,8 +56,9 @@ above it to align, edit or delete it. Insert one with the image button.</p>
   style="display: block; margin-left: auto; margin-right: auto">
 <h2>Tables</h2>
 <p>Click a cell to type in it; <strong>Tab</strong> goes to the next cell
-(in the last one it adds a row). Use the table button for rows and columns.</p>
-<table>
+(in the last one it adds a row). Use the table button for rows, columns
+and borders.</p>
+<table border="1" bordercolor="#bfbfbf">
   <thead><tr><th>Feature</th><th>Shortcut</th><th>Notes</th></tr></thead>
   <tbody>
     <tr><td><strong>Bold</strong></td><td><code>Cmd/Ctrl+B</code></td><td>Works in cells too</td></tr>

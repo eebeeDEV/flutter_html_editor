@@ -2408,6 +2408,7 @@ class _EditorViewState extends State<EditorView>
       showCaret: look.showCaret,
       cellKey: (cell) => _cellKeyFor(cell.id),
       handleLinks: _handleLinksFor(table.id),
+      showGuides: !_readOnly,
       onColumnWidthsChanged: _readOnly
           ? null
           : (widths) => _editor.setTableColumnWidths(table.id, widths),

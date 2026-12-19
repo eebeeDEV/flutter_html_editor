@@ -224,6 +224,49 @@ String escapeHtmlAttribute(String text) =>
 /// paragraph is written as just its text; other cells hold block HTML
 /// (`<p>`, `<img>`, lists, ...).
 void _writeTable(StringBuffer out, TableBlock table) {
+  final line = table.hasBorder
+      ? '${formatCssPx(table.borderWidth)} solid '
+            '${formatCssColor(table.borderColor)}'
+      : null;
+  final radius = table.cornerRadius;
+  final rounded = radius > 0;
+  final lastRow = table.rowCount - 1;
+  final lastColumn = table.columnCount - 1;
+
+  /// A cell's lines and corners. Square tables: lines on every cell,
+  /// collapsed into one between neighbours (what browsers, mail apps and
+  /// office suites all draw the same way). Rounded ones can't collapse
+  /// (browsers then ignore border-radius), so each cell draws only its
+  /// right and bottom lines, the first row and column also their top and
+  /// left ones, and the corner cells are rounded.
+  List<String> frame(int r, int c, TableBlockCell cell) {
+    if (!rounded) return [if (line != null) 'border: $line'];
+    final top = r == 0;
+    final left = c == 0;
+    final bottom = r + cell.rowSpan - 1 == lastRow;
+    final right = c + cell.columnSpan - 1 == lastColumn;
+    final px = formatCssPx(radius);
+    return [
+      if (line != null)
+        if (top && left)
+          'border: $line'
+        else ...[
+          if (top) 'border-top: $line',
+          if (left) 'border-left: $line',
+          'border-right: $line',
+          'border-bottom: $line',
+        ],
+      if (top && left && bottom && right)
+        'border-radius: $px'
+      else ...[
+        if (top && left) 'border-top-left-radius: $px',
+        if (top && right) 'border-top-right-radius: $px',
+        if (bottom && left) 'border-bottom-left-radius: $px',
+        if (bottom && right) 'border-bottom-right-radius: $px',
+      ],
+    ];
+  }
+
   void row(int r, String tag) {
     out.write('<tr>');
     for (final (c, cell) in table.cellsInRow(r)) {
@@ -233,22 +276,35 @@ void _writeTable(StringBuffer out, TableBlock table) {
           '${cell.rowSpan > 1 ? ' rowspan="${cell.rowSpan}"' : ''}'
           '${cell.columnSpan > 1 ? ' colspan="${cell.columnSpan}"' : ''}';
       final background = cell.background;
-      final style = background == null
-          ? ''
-          : ' style="background-color: ${formatCssColor(background)}"';
+      final styles = [
+        ...frame(r, c, cell),
+        if (background != null)
+          'background-color: ${formatCssColor(background)}',
+      ];
+      final style = styles.isEmpty ? '' : ' style="${styles.join('; ')}"';
       out.write('<$tag$spans$style>${_cellHtml(cell)}</$tag>');
     }
     out.write('</tr>\n');
   }
 
   final widths = table.columnWidths;
-  if (widths == null) {
-    out.write('<table>\n');
-  } else {
-    // Widths in pixels: the table's, and each column's in a <colgroup>.
-    out.write(
-      '<table style="width: ${formatCssPx(table.width!)}">\n<colgroup>',
-    );
+  final tableStyles = [
+    if (widths != null) 'width: ${formatCssPx(table.width!)}',
+    if (rounded) ...[
+      'border-collapse: separate',
+      'border-spacing: 0',
+      'border-radius: ${formatCssPx(radius)}',
+    ] else if (line != null)
+      'border-collapse: collapse',
+  ];
+  out.write(
+    tableStyles.isEmpty
+        ? '<table>\n'
+        : '<table style="${tableStyles.join('; ')}">\n',
+  );
+  if (widths != null) {
+    // Each column's width in pixels, in a <colgroup>.
+    out.write('<colgroup>');
     for (final width in widths) {
       out.write('<col style="width: ${formatCssPx(width)}">');
     }

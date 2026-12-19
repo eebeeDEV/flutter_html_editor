@@ -342,6 +342,9 @@ class Editor {
       id: _newBlockId(),
       headerRow: block.headerRow,
       columnWidths: block.columnWidths,
+      borderWidth: block.borderWidth,
+      borderColor: block.borderColor,
+      cornerRadius: block.cornerRadius,
       rows: [
         for (final row in block.rows)
           [
@@ -733,6 +736,28 @@ class Editor {
     final tx = _TransactionBuilder(this);
     final caret = tx.replaceWithLine(table);
     tx.commit(DocSelection.collapsed(caret), EditKind.other);
+  }
+
+  /// Sets the lines of the selected table (the one with the caret or the
+  /// selection): [width] in logical pixels, 0 for none, [color]
+  /// (0xRRGGBB) and the outer corners' [radius], 0 for square. Leaves
+  /// out any to keep it. One undo step.
+  void setTableBorder({double? width, int? color, double? radius}) {
+    final table = selectedTable;
+    if (table == null) return;
+    if (width != null && (!width.isFinite || width < 0)) {
+      throw ArgumentError('Border width must be 0 or more: $width.');
+    }
+    if (radius != null && (!radius.isFinite || radius < 0)) {
+      throw ArgumentError('Corner radius must be 0 or more: $radius.');
+    }
+    final changed = table.copyWith(
+      borderWidth: width,
+      borderColor: color,
+      cornerRadius: radius,
+    );
+    if (changed == table) return;
+    _replaceTable(table, changed, _selection);
   }
 
   /// Turns the selected table's first row into column titles, or back.

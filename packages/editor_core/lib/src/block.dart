@@ -361,12 +361,21 @@ final class TableBlock extends Block {
     required List<List<TableBlockCell>> rows,
     this.headerRow = false,
     List<double>? columnWidths,
+    this.borderWidth = 1,
+    this.borderColor = defaultBorderColor,
+    this.cornerRadius = 0,
   }) : rows = List.unmodifiable(rows.map(List<TableBlockCell>.unmodifiable)),
        columnWidths = columnWidths == null
            ? null
            : List.unmodifiable(columnWidths) {
     if (this.rows.isEmpty || this.rows.first.isEmpty) {
       throw ArgumentError('A table needs at least one row and one column.');
+    }
+    if (!borderWidth.isFinite || borderWidth < 0) {
+      throw ArgumentError('Border width must be 0 or more: $borderWidth.');
+    }
+    if (!cornerRadius.isFinite || cornerRadius < 0) {
+      throw ArgumentError('Corner radius must be 0 or more: $cornerRadius.');
     }
     if (this.rows.any((row) => row.length != this.rows.first.length)) {
       throw ArgumentError('Every table row needs the same number of cells.');
@@ -423,6 +432,9 @@ final class TableBlock extends Block {
   /// The narrowest a column can be made, in logical pixels.
   static const double minColumnWidth = 24;
 
+  /// The colour of a new table's lines: light grey.
+  static const int defaultBorderColor = 0xBFBFBF;
+
   /// An empty [rowCount] × [columnCount] table; [newId] names the table,
   /// each cell and each cell's paragraph.
   factory TableBlock.empty(
@@ -446,6 +458,20 @@ final class TableBlock extends Block {
 
   /// Whether the first row holds column titles (`<th>`), shown bold.
   final bool headerRow;
+
+  /// The width of the lines around and between the cells, in logical
+  /// pixels (CSS pixels in HTML); 0 for none.
+  final double borderWidth;
+
+  /// The lines' colour, 0xRRGGBB.
+  final int borderColor;
+
+  /// Whether the table has lines (a [borderWidth] above 0).
+  bool get hasBorder => borderWidth > 0;
+
+  /// How round the table's four outer corners are, in logical pixels;
+  /// 0 for square.
+  final double cornerRadius;
 
   /// Each column's width in logical pixels, or null for equal columns
   /// across the page.
@@ -569,6 +595,9 @@ final class TableBlock extends Block {
     return TableBlock(
       id: id,
       headerRow: headerRow,
+      borderWidth: borderWidth,
+      borderColor: borderColor,
+      cornerRadius: cornerRadius,
       rows: grid,
       columnWidths: widths == null
           ? null
@@ -645,10 +674,16 @@ final class TableBlock extends Block {
     bool? headerRow,
     List<double>? columnWidths,
     bool clearColumnWidths = false,
+    double? borderWidth,
+    int? borderColor,
+    double? cornerRadius,
   }) => TableBlock(
     id: id ?? this.id,
     rows: rows ?? this.rows,
     headerRow: headerRow ?? this.headerRow,
+    borderWidth: borderWidth ?? this.borderWidth,
+    borderColor: borderColor ?? this.borderColor,
+    cornerRadius: cornerRadius ?? this.cornerRadius,
     columnWidths: clearColumnWidths
         ? null
         : (columnWidths ?? this.columnWidths),
@@ -659,6 +694,9 @@ final class TableBlock extends Block {
     if (other is! TableBlock ||
         other.id != id ||
         other.headerRow != headerRow ||
+        other.borderWidth != borderWidth ||
+        other.borderColor != borderColor ||
+        other.cornerRadius != cornerRadius ||
         !_doublesEqual(other.columnWidths, columnWidths) ||
         other.rowCount != rowCount ||
         other.columnCount != columnCount) {
@@ -676,6 +714,9 @@ final class TableBlock extends Block {
   int get hashCode => Object.hash(
     id,
     headerRow,
+    borderWidth,
+    borderColor,
+    cornerRadius,
     Object.hashAll(columnWidths ?? const []),
     Object.hashAll(allCells),
   );
@@ -684,7 +725,9 @@ final class TableBlock extends Block {
   String toString() =>
       'TableBlock($id, ${rowCount}x$columnCount'
       '${headerRow ? ', header' : ''}'
-      '${columnWidths == null ? '' : ', widths $columnWidths'}, '
+      '${columnWidths == null ? '' : ', widths $columnWidths'}'
+      '${borderWidth == 1 && borderColor == defaultBorderColor ? '' : ', border $borderWidth #${borderColor.toRadixString(16).padLeft(6, '0')}'}'
+      '${cornerRadius == 0 ? '' : ', radius $cornerRadius'}, '
       '${rows.map((r) => r.map((c) => c.text).toList()).toList()})';
 }
 

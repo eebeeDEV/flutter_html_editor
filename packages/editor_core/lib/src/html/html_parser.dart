@@ -342,6 +342,15 @@ class _TableBuild {
   /// The open row's background, for its cells that have none of their own.
   int? rowBackground;
 
+  /// Lines from the table's own style or `border` attribute, and from the
+  /// first cell that says anything about its lines (cells win: with
+  /// collapsed borders they draw the lines between cells).
+  (double, int)? tableBorder;
+  (double, int)? cellBorder;
+
+  /// The table's `border-radius`, in pixels.
+  double cornerRadius = 0;
+
   /// How many containers (lists, quotes, ...) were open when the cell
   /// started: those outside the table don't format the cell's text.
   int cellContainerBase = 0;
@@ -669,6 +678,125 @@ class _DocumentBuilder {
     return color == 0xFFFFFF ? null : color;
   }
 
+  /// A table's or cell's lines, as (width in pixels, 0xRRGGBB): from its
+  /// style's `border` (or `border-width`, `-style`, `-color`), else, for
+  /// a table, its `border` and `bordercolor` attributes. Null when it says
+  /// nothing about lines; width 0 for `none`.
+  (double, int)? _border(
+    String tag,
+    Map<String, String> attributes, {
+    bool isTable = false,
+  }) {
+    final style = _styleMap(_style(tag, attributes));
+    double? width;
+    int? color;
+    var none = false;
+    var styled = false;
+    void read(String value) {
+      for (final word
+          in value
+              // rgb(1, 2, 3) stays one word.
+              .replaceAllMapped(
+                RegExp(r'\([^)]*\)'),
+                (m) => m[0]!.replaceAll(' ', ''),
+              )
+              .split(RegExp(r'\s+'))) {
+        if (word.isEmpty) continue;
+        if (word == 'none' || word == 'hidden') {
+          none = true;
+        } else if (_borderStyles.contains(word)) {
+          styled = true;
+        } else if (_borderWidth(word) case final w?) {
+          width = w;
+        } else if (_borderColor(word) case final c?) {
+          color = c;
+        }
+      }
+    }
+
+    // A cell of a rounded table may only draw its right and bottom lines
+    // (the table's top and left ones being its neighbours').
+    final shorthand =
+        style['border'] ??
+        (style.containsKey('border-bottom') ? style['border-right'] : null);
+    if (shorthand != null) read(shorthand);
+    if (style['border-style'] case final s?) read(s);
+    if (style['border-width'] case final w?) {
+      width = _borderWidth(w.split(RegExp(r'\s+')).first) ?? width;
+    }
+    if (style['border-color'] case final c?) {
+      // One colour, or the first of the four sides'.
+      color = _borderColor(c) ?? _firstColor(c) ?? color;
+    }
+    if (shorthand != null ||
+        style.containsKey('border-style') ||
+        style.containsKey('border-width')) {
+      if (none) return (0, color ?? TableBlock.defaultBorderColor);
+      // A style without a width is medium (3px), as in browsers; a width
+      // without a style draws nothing.
+      if (!styled) return (0, color ?? TableBlock.defaultBorderColor);
+      return (width ?? 3, color ?? 0x000000);
+    }
+    if (!isTable) return null;
+    final attribute = attributes['border']?.trim();
+    if (attribute == null) return null;
+    // <table border> (no number) and border="1" give 1px lines on every
+    // cell; border="0" none. Browsers draw them grey.
+    final number = attribute.isEmpty ? 1 : double.tryParse(attribute);
+    if (number == null) return null;
+    return (
+      number > 0 ? 1 : 0,
+      parseCssColor(attributes['bordercolor'] ?? '') ?? 0x808080,
+    );
+  }
+
+  /// A table's `border-radius` in pixels (the first corner's, of up to
+  /// four); 0 when it has none.
+  double _radius(String tag, Map<String, String> attributes) {
+    final value = _styleMap(_style(tag, attributes))['border-radius'];
+    if (value == null) return 0;
+    final first = value.split(RegExp(r'[\s/]+')).first;
+    final px = _borderWidth(first);
+    return px == null || px < 0 ? 0 : px;
+  }
+
+  static const _borderStyles = {
+    'solid',
+    'dotted',
+    'dashed',
+    'double',
+    'groove',
+    'ridge',
+    'inset',
+    'outset',
+  };
+
+  /// A CSS border width in pixels: `thin`, `medium`, `thick`, or a length
+  /// in px, pt, em or rem (no unit means px).
+  static double? _borderWidth(String word) {
+    switch (word) {
+      case 'thin':
+        return 1;
+      case 'medium':
+        return 3;
+      case 'thick':
+        return 5;
+    }
+    final match = RegExp(r'^(\d*\.?\d+)(px|pt|em|rem)?$').firstMatch(word);
+    if (match == null) return null;
+    final n = double.parse(match[1]!);
+    final px = switch (match[2]) {
+      'pt' => n * 4 / 3,
+      'em' || 'rem' => n * 16,
+      _ => n,
+    };
+    return (px * 100).roundToDouble() / 100;
+  }
+
+  /// A border colour; Word's `windowtext` is black.
+  static int? _borderColor(String word) =>
+      word == 'windowtext' ? 0x000000 : parseCssColor(word);
+
   /// The first colour in a CSS value such as the `background` shorthand.
   static int? _firstColor(String value) {
     final whole = parseCssColor(value);
@@ -881,7 +1009,12 @@ class _DocumentBuilder {
     }
     if (name == 'table') {
       _breakBlock();
-      _tables.add(_TableBuild()..width = _widthOf(tag));
+      _tables.add(
+        _TableBuild()
+          ..width = _widthOf(tag)
+          ..tableBorder = _border(name, tag.attributes, isTable: true)
+          ..cornerRadius = _radius(name, tag.attributes),
+      );
       return true;
     }
     if (name == 'colgroup') return true;
@@ -923,6 +1056,7 @@ class _DocumentBuilder {
         table.cellIsHeader = name == 'th';
         table.cellBackground =
             _background(name, tag.attributes) ?? table.rowBackground;
+        table.cellBorder ??= _border(name, tag.attributes);
         final span = int.tryParse(tag.attributes['colspan']?.trim() ?? '');
         table.cellColspan = (span ?? 1).clamp(1, _maxTableColumns);
         // rowspan="0" means to the end of the table.
@@ -1050,6 +1184,11 @@ class _DocumentBuilder {
         id: id,
         headerRow: table.headerRows.first,
         columnWidths: table.columnWidths(columns),
+        borderWidth: (table.cellBorder ?? table.tableBorder)?.$1 ?? 0,
+        borderColor:
+            (table.cellBorder ?? table.tableBorder)?.$2 ??
+            TableBlock.defaultBorderColor,
+        cornerRadius: table.cornerRadius,
         rows: [
           for (final row in grid)
             [

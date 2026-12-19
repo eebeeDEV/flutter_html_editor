@@ -42,6 +42,7 @@ class TableBlockView extends StatefulWidget {
     this.onResizeStart,
     this.onResizeEnd,
     this.handleLinks = const [],
+    this.showGuides = true,
   });
 
   final TableBlock table;
@@ -75,6 +76,10 @@ class TableBlockView extends StatefulWidget {
 
   /// Touch selection handles anchored to this block (before/after it).
   final List<LayerLink> handleLinks;
+
+  /// For a table without lines: faint dashed lines between the cells,
+  /// only in the editor (not in its HTML), so the cells can be seen.
+  final bool showGuides;
 
   @override
   State<TableBlockView> createState() => _TableBlockViewState();
@@ -182,7 +187,10 @@ class _TableBlockViewState extends State<TableBlockView> {
     final grid = _CellGrid(
       columnWidths: widths,
       rowCount: table.rowCount,
-      borderColor: styles.tableBorderColor,
+      borderWidth: table.borderWidth,
+      borderColor: Color(0xFF000000 | table.borderColor),
+      guideColor: widget.showGuides ? styles.tableBorderColor : null,
+      cornerRadius: table.cornerRadius,
       headerColor: table.headerRow ? styles.tableHeaderBackground : null,
       children: [
         // Only the cells that show: merged cells cover the others.
@@ -258,11 +266,21 @@ class _TableBlockViewState extends State<TableBlockView> {
     required bool tinted,
     required Color tint,
   }) {
+    // Room for the lines: each cell draws its right and bottom ones, the
+    // first row and column the top and left ones too.
+    final line = widget.table.borderWidth;
     final content = ColoredBox(
       key: widget.cellKey?.call(cell),
       color: tinted ? tint : const Color(0x00000000),
       child: Padding(
-        padding: widget.styles.tableCellPadding,
+        padding:
+            widget.styles.tableCellPadding +
+            EdgeInsets.fromLTRB(
+              column == 0 ? line : 0,
+              row == 0 ? line : 0,
+              line,
+              line,
+            ),
         child: widget.cellBuilder(cell, row, column),
       ),
     );
@@ -393,14 +411,24 @@ class _CellGrid extends MultiChildRenderObjectWidget {
   const _CellGrid({
     required this.columnWidths,
     required this.rowCount,
+    required this.borderWidth,
     required this.borderColor,
+    this.guideColor,
+    this.cornerRadius = 0,
     this.headerColor,
     required super.children,
   });
 
   final List<double> columnWidths;
   final int rowCount;
+
+  /// The lines' width; 0 for none (then [guideColor]'s dashed lines).
+  final double borderWidth;
   final Color borderColor;
+  final Color? guideColor;
+
+  /// How round the outer corners are; 0 for square.
+  final double cornerRadius;
 
   /// The first row's background, or null for none.
   final Color? headerColor;
@@ -409,7 +437,10 @@ class _CellGrid extends MultiChildRenderObjectWidget {
   _RenderCellGrid createRenderObject(BuildContext context) => _RenderCellGrid(
     columnWidths: columnWidths,
     rowCount: rowCount,
+    borderWidth: borderWidth,
     borderColor: borderColor,
+    guideColor: guideColor,
+    cornerRadius: cornerRadius,
     headerColor: headerColor,
   );
 
@@ -418,7 +449,10 @@ class _CellGrid extends MultiChildRenderObjectWidget {
     renderObject
       ..columnWidths = columnWidths
       ..rowCount = rowCount
+      ..borderWidth = borderWidth
       ..borderColor = borderColor
+      ..guideColor = guideColor
+      ..cornerRadius = cornerRadius
       ..headerColor = headerColor;
   }
 }
@@ -430,7 +464,10 @@ class _RenderCellGrid extends RenderBox
   _RenderCellGrid({
     required this._columnWidths,
     required this._rowCount,
+    required this._borderWidth,
     required this._borderColor,
+    this._guideColor,
+    this._cornerRadius = 0,
     this._headerColor,
   });
 
@@ -448,10 +485,31 @@ class _RenderCellGrid extends RenderBox
     markNeedsLayout();
   }
 
+  double _borderWidth;
+  set borderWidth(double value) {
+    if (value == _borderWidth) return;
+    _borderWidth = value;
+    markNeedsPaint();
+  }
+
   Color _borderColor;
   set borderColor(Color value) {
     if (value == _borderColor) return;
     _borderColor = value;
+    markNeedsPaint();
+  }
+
+  Color? _guideColor;
+  set guideColor(Color? value) {
+    if (value == _guideColor) return;
+    _guideColor = value;
+    markNeedsPaint();
+  }
+
+  double _cornerRadius;
+  set cornerRadius(double value) {
+    if (value == _cornerRadius) return;
+    _cornerRadius = value;
     markNeedsPaint();
   }
 
@@ -586,37 +644,126 @@ class _RenderCellGrid extends RenderBox
 
   @override
   void paint(PaintingContext context, Offset offset) {
+    final radius = math.min(
+      _cornerRadius,
+      math.min(size.width, size.height) / 2,
+    );
+    if (radius <= 0) {
+      _paintCells(context, offset, outer: true);
+      return;
+    }
+    // Rounded: the cells (their colours too) and the lines between them
+    // clipped to the rounded outline, then the outline drawn over it.
+    final outline = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      Radius.circular(radius),
+    );
+    _clip.layer = context.pushClipRRect(
+      needsCompositing,
+      offset,
+      Offset.zero & size,
+      outline,
+      (context, offset) => _paintCells(context, offset, outer: false),
+      oldLayer: _clip.layer,
+    );
     final canvas = context.canvas;
+    final width = _borderWidth;
+    if (width > 0) {
+      final inner = outline.deflate(width);
+      canvas.drawDRRect(
+        outline.shift(offset),
+        inner.shift(offset),
+        Paint()..color = _borderColor,
+      );
+      return;
+    }
+    final guide = _guideColor;
+    if (guide == null) return;
+    // No lines: the outline as a faint dashed guide.
+    final path = Path()..addRRect(outline.deflate(0.5).shift(offset));
+    final paint = Paint()
+      ..color = guide
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    for (final metric in path.computeMetrics()) {
+      for (var d = 0.0; d < metric.length; d += 7) {
+        canvas.drawPath(metric.extractPath(d, d + 4), paint);
+      }
+    }
+  }
+
+  final _clip = LayerHandle<ClipRRectLayer>();
+
+  @override
+  void dispose() {
+    _clip.layer = null;
+    super.dispose();
+  }
+
+  /// The header row's colour, the cells and the lines between them; with
+  /// [outer], also the lines around the table.
+  void _paintCells(
+    PaintingContext context,
+    Offset offset, {
+    required bool outer,
+  }) {
     final header = _headerColor;
     if (header != null && _rowCount > 0) {
-      canvas.drawRect(
+      context.canvas.drawRect(
         Rect.fromLTRB(0, 0, _width, _rowEdges[1]).shift(offset),
         Paint()..color = header,
       );
     }
     defaultPaint(context, offset);
     // One line on each border: every cell draws its right and bottom
-    // edges, the table its top and left ones.
-    final line = Paint()
-      ..color = _borderColor
-      ..strokeWidth = 1;
-    void draw(Offset a, Offset b) =>
-        context.canvas.drawLine(a + offset, b + offset, line);
-    const half = 0.5;
-    draw(const Offset(0, half), Offset(size.width, half));
-    draw(const Offset(half, 0), Offset(half, size.height));
+    // edges, the table its top and left ones (each inside the cells, which
+    // leave room for them).
+    final width = _borderWidth;
+    final guide = _guideColor;
+    if (width <= 0 && guide == null) return;
+    final solid = Paint()..color = _borderColor;
+    final dashed = Paint()..color = guide ?? const Color(0x00000000);
+    void line(Rect rect) {
+      // The canvas now: painting the cells may have started new layers.
+      final canvas = context.canvas;
+      rect = rect.shift(offset);
+      if (width > 0) {
+        canvas.drawRect(rect, solid);
+        return;
+      }
+      // No lines: a faint dashed guide, 1px wide.
+      const dash = 4.0, gap = 3.0;
+      final across = rect.width > rect.height;
+      final length = across ? rect.width : rect.height;
+      for (var d = 0.0; d < length; d += dash + gap) {
+        final end = math.min(d + dash, length);
+        canvas.drawRect(
+          across
+              ? Rect.fromLTWH(rect.left + d, rect.top, end - d, 1)
+              : Rect.fromLTWH(rect.left, rect.top + d, 1, end - d),
+          dashed,
+        );
+      }
+    }
+
+    final w = width > 0 ? width : 1.0;
+    if (outer) {
+      line(Rect.fromLTWH(0, 0, size.width, w));
+      line(Rect.fromLTWH(0, 0, w, size.height));
+    }
+    const slack = 0.01;
     var child = firstChild;
     while (child != null) {
       final data = child.parentData! as _GridParentData;
       final rect = _cellRect(data);
-      draw(
-        Offset(rect.right - half, rect.top),
-        Offset(rect.right - half, rect.bottom),
-      );
-      draw(
-        Offset(rect.left, rect.bottom - half),
-        Offset(rect.right, rect.bottom - half),
-      );
+      if (outer || rect.right < size.width - slack) {
+        line(Rect.fromLTRB(rect.right - w, rect.top, rect.right, rect.bottom));
+      }
+      if (outer || rect.bottom < size.height - slack) {
+        line(
+          Rect.fromLTRB(rect.left, rect.bottom - w, rect.right, rect.bottom),
+        );
+      }
       child = data.nextSibling;
     }
   }
