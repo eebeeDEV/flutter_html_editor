@@ -345,6 +345,7 @@ class Editor {
       borderWidth: block.borderWidth,
       borderColor: block.borderColor,
       cornerRadius: block.cornerRadius,
+      cellPadding: block.cellPadding,
       rows: [
         for (final row in block.rows)
           [
@@ -798,6 +799,22 @@ class Editor {
       borderWidth: width,
       borderColor: color,
       cornerRadius: radius,
+    );
+    if (changed == table) return;
+    _replaceTable(table, changed, _selection);
+  }
+
+  /// Sets the space inside every cell of the selected table, in logical
+  /// pixels; null goes back to the editor's own. One undo step.
+  void setTableCellPadding(double? padding) {
+    final table = selectedTable;
+    if (table == null) return;
+    if (padding != null && (!padding.isFinite || padding < 0)) {
+      throw ArgumentError('Cell padding must be 0 or more: $padding.');
+    }
+    final changed = table.copyWith(
+      cellPadding: padding,
+      clearCellPadding: padding == null,
     );
     if (changed == table) return;
     _replaceTable(table, changed, _selection);

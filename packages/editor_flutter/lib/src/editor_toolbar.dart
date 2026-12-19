@@ -1230,6 +1230,32 @@ class _TableMenuState extends State<_TableMenu> {
                   child: const Text('Cell colour'),
                 ),
               SubmenuButton(
+                key: const ValueKey('table-cell-padding'),
+                leadingIcon: const Icon(Icons.padding_outlined, size: 20),
+                menuChildren: [
+                  for (final (padding, label) in const [
+                    (null, 'Default'),
+                    (0.0, 'None'),
+                    (4.0, 'Small (4px)'),
+                    (8.0, 'Medium (8px)'),
+                    (12.0, 'Large (12px)'),
+                    (16.0, 'Extra large (16px)'),
+                  ])
+                    RadioMenuButton<double?>(
+                      key: ValueKey(
+                        'cell-padding-${padding?.toInt() ?? 'default'}',
+                      ),
+                      value: padding,
+                      groupValue: table.cellPadding,
+                      toggleable: false,
+                      onChanged: (_) =>
+                          _run(() => editor.setTableCellPadding(padding)),
+                      child: Text(label),
+                    ),
+                ],
+                child: const Text('Cell padding'),
+              ),
+              SubmenuButton(
                 key: const ValueKey('table-borders'),
                 leadingIcon: const Icon(Icons.border_all, size: 20),
                 menuChildren: [_borders(editor, table)],

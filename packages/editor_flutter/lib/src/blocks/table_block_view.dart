@@ -274,7 +274,9 @@ class _TableBlockViewState extends State<TableBlockView> {
       color: tinted ? tint : const Color(0x00000000),
       child: Padding(
         padding:
-            widget.styles.tableCellPadding +
+            (widget.table.cellPadding == null
+                ? widget.styles.tableCellPadding
+                : EdgeInsets.all(widget.table.cellPadding!)) +
             EdgeInsets.fromLTRB(
               column == 0 ? line : 0,
               row == 0 ? line : 0,
