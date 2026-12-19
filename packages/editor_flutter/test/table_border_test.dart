@@ -60,6 +60,9 @@ void main() {
   Future<void> openBorders(WidgetTester tester) async {
     await tester.tap(find.byTooltip('Table'));
     await tester.pumpAndSettle();
+    // The menu scrolls when it is taller than the window.
+    await tester.ensureVisible(find.byKey(const ValueKey('table-borders')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('table-borders')));
     await tester.pumpAndSettle();
   }

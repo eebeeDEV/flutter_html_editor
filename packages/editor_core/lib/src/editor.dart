@@ -356,6 +356,7 @@ class Editor {
                 rowSpan: cell.rowSpan,
                 columnSpan: cell.columnSpan,
                 background: cell.background,
+                verticalAlign: cell.verticalAlign,
               ),
           ],
       ],
@@ -623,6 +624,37 @@ class Editor {
     _replaceTable(table, after, _selection);
   }
 
+  /// The vertical alignment of the caret's cell, or of all the selected
+  /// cells when they share one; null when they differ, or outside a table.
+  CellVerticalAlign? get cellVerticalAlign {
+    final aligns = _activeCells?.cells
+        .map((cell) => cell.verticalAlign)
+        .toSet();
+    return aligns != null && aligns.length == 1 ? aligns.single : null;
+  }
+
+  /// Sets where the content of the caret's cell, or of every selected
+  /// cell, sits when its row is taller. One undo step; the selection
+  /// stays. Does nothing outside a table.
+  void setCellVerticalAlign(CellVerticalAlign align) {
+    final range = _activeCells;
+    if (range == null) return;
+    final table = range.table;
+    final after = table.copyWith(
+      rows: [
+        for (var r = 0; r < table.rowCount; r++)
+          [
+            for (var c = 0; c < table.columnCount; c++)
+              range.contains(r, c) && !table.isCovered(r, c)
+                  ? table.cellAt(r, c).copyWith(verticalAlign: align)
+                  : table.cellAt(r, c),
+          ],
+      ],
+    );
+    if (after == table) return;
+    _replaceTable(table, after, _selection);
+  }
+
   /// Splits the caret's merged cell (or every merged cell in the selected
   /// ones) back into single cells. Its content stays in the top-left one;
   /// the others are empty. One undo step; the selection stays.
@@ -634,12 +666,13 @@ class Editor {
       final cell = table.cellAt(r, c);
       if (!range.contains(r, c)) return cell;
       if (cell.isMerged) return cell.copyWith(rowSpan: 1, columnSpan: 1);
-      // A freed cell takes the merged cell's colour.
+      // A freed cell takes the merged cell's colour and alignment.
       final owner = table.cellShownAt(r, c);
       return table.isCovered(r, c) && owner.isMerged
           ? cell.copyWith(
               background: owner.background,
               clearBackground: owner.background == null,
+              verticalAlign: owner.verticalAlign,
             )
           : cell;
     }

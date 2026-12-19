@@ -283,7 +283,7 @@ class _TableBlockViewState extends State<TableBlockView> {
               line,
               line,
             ),
-        child: widget.cellBuilder(cell, row, column),
+        child: _aligned(cell, widget.cellBuilder(cell, row, column)),
       ),
     );
     final background = cell.background;
@@ -291,6 +291,22 @@ class _TableBlockViewState extends State<TableBlockView> {
         ? content
         : ColoredBox(color: Color(0xFF000000 | background), child: content);
   }
+
+  /// [content] placed in the cell's height (once the row is taller than
+  /// it), full width.
+  static Widget _aligned(TableBlockCell cell, Widget content) =>
+      switch (cell.verticalAlign) {
+        CellVerticalAlign.top => content,
+        CellVerticalAlign.middle || CellVerticalAlign.bottom => Column(
+          // While rows are measured the height is open: then it is just
+          // as tall as the content.
+          mainAxisAlignment: cell.verticalAlign == CellVerticalAlign.middle
+              ? MainAxisAlignment.center
+              : MainAxisAlignment.end,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [content],
+        ),
+      };
 
   /// How wide a column border's grab area is for a mouse.
   static const _mouseHandleWidth = 8.0;

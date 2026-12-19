@@ -283,6 +283,8 @@ void _writeTable(StringBuffer out, TableBlock table) {
       final styles = [
         ...frame(r, c, cell),
         ?padding,
+        if (cell.verticalAlign != CellVerticalAlign.top)
+          'vertical-align: ${cell.verticalAlign.name}',
         if (background != null)
           'background-color: ${formatCssColor(background)}',
       ];

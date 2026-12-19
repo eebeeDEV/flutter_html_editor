@@ -167,6 +167,11 @@ to it.
     own (`EditorStyles.tableCellPadding`) and writes nothing to the HTML;
     otherwise every cell gets `padding`. In, a cell's `padding` (its
     largest side, in px, pt, em, cm…) or the table's `cellpadding`.
+19. ✅ Vertical alignment: each cell's content sits at the top, middle
+    or bottom when its row is taller, set from the table menu for the
+    caret's cell or all selected cells (`Editor.setCellVerticalAlign`, one
+    undo step). HTML: `vertical-align` on cells that aren't top; in, also
+    `valign` and a row's alignment for its cells.
 
 ## Known gaps
 
@@ -193,8 +198,10 @@ to it.
   transparency, and the default text colour follows the editor's style.
 - Tables: one border width, colour and corner radius for the whole table
   (not per cell, side or corner; solid lines only); one padding for all
-  of a table's cells and sides; no vertical alignment setting; no tables
-  inside tables. Column widths are
+  of a table's cells and sides; no tables inside tables. Cells with no
+  vertical alignment are drawn at the top, as in Word, while browsers
+  centre them; the editor only writes `vertical-align` for middle and
+  bottom. Column widths are
   pixels: percentage widths in loaded HTML only count when the table has
   a pixel width. Lists inside quotes are
   flattened. Images inside lists, quotes or text lines become their own
