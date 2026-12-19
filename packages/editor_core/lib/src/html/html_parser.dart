@@ -284,6 +284,7 @@ const _droppedElements = {
 };
 
 const _containerElements = {
+  'figcaption',
   'ul',
   'ol',
   'li',
@@ -483,6 +484,7 @@ class _DocumentBuilder {
         width: _imageWidth(attributes['width'] ?? style['width']),
         align:
             _imageAlign(attributes, style) ??
+            _figureFloats.lastOrNull ??
             switch (_alignment) {
               BlockAlignment.center => ImageAlign.center,
               BlockAlignment.right => ImageAlign.right,
@@ -526,15 +528,11 @@ class _DocumentBuilder {
     right = style['margin-right'] ?? right;
     if (left == 'auto' && right == 'auto') return ImageAlign.center;
     if (left == 'auto') return ImageAlign.right;
-    switch (style['float']) {
-      case 'left':
-        return ImageAlign.left;
-      case 'right':
-        return ImageAlign.right;
-    }
+    if (_float(style) case final float?) return float;
+    // The old `align` attribute floats too.
     return switch (attributes['align']?.trim().toLowerCase()) {
-      'left' => ImageAlign.left,
-      'right' => ImageAlign.right,
+      'left' => ImageAlign.floatLeft,
+      'right' => ImageAlign.floatRight,
       'middle' || 'center' => ImageAlign.center,
       _ => null,
     };
@@ -586,8 +584,23 @@ class _DocumentBuilder {
     }
   }
 
+  /// `float: left/right` in [style], as an image alignment.
+  static ImageAlign? _float(Map<String, String> style) =>
+      switch (style['float']) {
+        'left' => ImageAlign.floatLeft,
+        'right' => ImageAlign.floatRight,
+        _ => null,
+      };
+
+  /// For each open `<figure>`, how it floats (null: not at all); its
+  /// picture floats the same way.
+  final _figureFloats = <ImageAlign?>[];
+
   void _start(_StartTag tag) {
     final name = tag.name;
+    if (name == 'figure' && !tag.selfClosing) {
+      _figureFloats.add(_float(_styleMap(tag.attributes['style'])));
+    }
     if (_droppedElements.contains(name)) {
       if (!tag.selfClosing) {
         _skipping = name;
@@ -623,6 +636,9 @@ class _DocumentBuilder {
   }
 
   void _end(String name) {
+    if (name == 'figure' && _figureFloats.isNotEmpty) {
+      _figureFloats.removeLast();
+    }
     if (_tableEnd(name)) return;
     if (_blockElements.contains(name)) {
       _breakBlock();
@@ -1052,6 +1068,8 @@ class _DocumentBuilder {
           return const BlockFormat(BlockType.heading3);
         case 'pre':
           return const BlockFormat(BlockType.codeBlock);
+        case 'figcaption':
+          return const BlockFormat(BlockType.caption);
       }
     }
     return containers.contains('blockquote')

@@ -39,7 +39,7 @@ const double _minWidth = 24;
 
 /// An image block: the picture, a highlight when selected, the caret just
 /// before or after it, and, when it is the selection, a resize handle and a
-/// small bar (alignment, edit, delete) floating above it.
+/// small bar (alignment, caption, edit, delete) floating above it.
 class ImageBlockView extends StatefulWidget {
   const ImageBlockView({
     super.key,
@@ -54,6 +54,7 @@ class ImageBlockView extends StatefulWidget {
     this.handleLinks = const [],
     this.onResized,
     this.onAlign,
+    this.onCaption,
     this.onEdit,
     this.onDelete,
   });
@@ -81,6 +82,9 @@ class ImageBlockView extends StatefulWidget {
 
   final ValueChanged<double>? onResized;
   final ValueChanged<ImageAlign>? onAlign;
+
+  /// Adds a caption under the image, or goes to the one it has.
+  final VoidCallback? onCaption;
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
 
@@ -134,10 +138,11 @@ class _ImageBlockViewState extends State<ImageBlockView> {
     // A centered image grows on both sides, so the handle follows the
     // pointer only if the width changes twice as much; a right-aligned
     // image has its handle on the left.
-    final change = switch (widget.image.align) {
+    final change = switch (widget.image.align.side) {
       ImageAlign.left => dx,
       ImageAlign.center => 2 * dx,
       ImageAlign.right => -dx,
+      _ => dx,
     };
     final width = (_dragStartWidth + change)
         .clamp(_minWidth, math.max(_minWidth, _maxWidth))
@@ -191,8 +196,8 @@ class _ImageBlockViewState extends State<ImageBlockView> {
               MouseRegion(cursor: SystemMouseCursors.basic, child: picture),
               Positioned(
                 bottom: 0,
-                left: image.align == ImageAlign.right ? 0 : null,
-                right: image.align == ImageAlign.right ? null : 0,
+                left: image.align.side == ImageAlign.right ? 0 : null,
+                right: image.align.side == ImageAlign.right ? null : 0,
                 child: CompositedTransformTarget(
                   link: _cornerLink,
                   child: const SizedBox.shrink(),
@@ -278,12 +283,18 @@ class _ImageBlockViewState extends State<ImageBlockView> {
         ),
         CompositedTransformFollower(
           link: _link,
-          targetAnchor: Alignment.topLeft,
-          followerAnchor: Alignment.bottomLeft,
+          // Over the picture's outer corner, so it stays on screen.
+          targetAnchor: align.side == ImageAlign.right
+              ? Alignment.topRight
+              : Alignment.topLeft,
+          followerAnchor: align.side == ImageAlign.right
+              ? Alignment.bottomRight
+              : Alignment.bottomLeft,
           offset: const Offset(0, -6),
           child: _ImageBar(
             align: align,
             onAlign: widget.onAlign,
+            onCaption: widget.onCaption,
             onEdit: widget.onEdit,
             onDelete: widget.onDelete,
           ),
@@ -293,17 +304,19 @@ class _ImageBlockViewState extends State<ImageBlockView> {
   }
 }
 
-/// Alignment, edit and delete buttons for the selected image.
+/// Alignment, caption, edit and delete buttons for the selected image.
 class _ImageBar extends StatelessWidget {
   const _ImageBar({
     required this.align,
     this.onAlign,
+    this.onCaption,
     this.onEdit,
     this.onDelete,
   });
 
   final ImageAlign align;
   final ValueChanged<ImageAlign>? onAlign;
+  final VoidCallback? onCaption;
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
 
@@ -311,12 +324,12 @@ class _ImageBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     Widget button(
-      IconData icon,
+      Object icon,
       String tooltip,
       VoidCallback? onPressed, {
       bool active = false,
     }) => IconButton(
-      icon: Icon(icon, size: 18),
+      icon: icon is IconData ? Icon(icon, size: 18) : icon as Widget,
       tooltip: tooltip,
       onPressed: onPressed,
       isSelected: active,
@@ -335,21 +348,33 @@ class _ImageBar extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (final (value, icon, label) in const [
-                (ImageAlign.left, Icons.format_align_left, 'Align left'),
-                (ImageAlign.center, Icons.format_align_center, 'Center'),
-                (ImageAlign.right, Icons.format_align_right, 'Align right'),
-              ])
+              for (final (value, icon, label)
+                  in const <(ImageAlign, Object, String)>[
+                    (ImageAlign.left, Icons.format_align_left, 'Align left'),
+                    (ImageAlign.center, Icons.format_align_center, 'Center'),
+                    (ImageAlign.right, Icons.format_align_right, 'Align right'),
+                    (
+                      ImageAlign.floatLeft,
+                      _WrapIcon(right: false),
+                      'Wrap text, picture left',
+                    ),
+                    (
+                      ImageAlign.floatRight,
+                      _WrapIcon(right: true),
+                      'Wrap text, picture right',
+                    ),
+                  ])
                 button(
                   icon,
                   label,
                   onAlign == null ? null : () => onAlign!(value),
                   active: value == align,
                 ),
-              if (onEdit != null) ...[
-                const SizedBox(width: 4),
+              if (onCaption != null || onEdit != null) const SizedBox(width: 4),
+              if (onCaption != null)
+                button(Icons.short_text, 'Caption', onCaption),
+              if (onEdit != null)
                 button(Icons.edit_outlined, 'Edit image', onEdit),
-              ],
               if (onDelete != null)
                 button(Icons.delete_outline, 'Delete image', onDelete),
             ],
@@ -358,6 +383,56 @@ class _ImageBar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A picture at one side with lines of text beside and below it.
+class _WrapIcon extends StatelessWidget {
+  const _WrapIcon({required this.right});
+
+  final bool right;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size.square(18),
+    painter: _WrapIconPainter(
+      right: right,
+      color: IconTheme.of(context).color ?? const Color(0xFF000000),
+    ),
+  );
+}
+
+class _WrapIconPainter extends CustomPainter {
+  const _WrapIconPainter({required this.right, required this.color});
+
+  final bool right;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    final w = size.width;
+    // In an 18 px square: the picture, 8 px, at the top corner; three
+    // short lines beside it, two full ones below.
+    final pictureLeft = right ? w - 10 : 2.0;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(pictureLeft, 3, 8, 8),
+        const Radius.circular(1),
+      ),
+      paint,
+    );
+    final lineLeft = right ? 2.0 : 12.0;
+    for (final y in [3.0, 6.5, 10.0]) {
+      canvas.drawRect(Rect.fromLTWH(lineLeft, y, 4, 1.5), paint);
+    }
+    for (final y in [13.0, 16.0]) {
+      canvas.drawRect(Rect.fromLTWH(2, y - 0.5, w - 4, 1.5), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WrapIconPainter old) =>
+      old.right != right || old.color != color;
 }
 
 /// While the picture loads.

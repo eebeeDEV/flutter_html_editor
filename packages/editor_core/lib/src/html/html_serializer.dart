@@ -51,12 +51,25 @@ void _writeBlocks(StringBuffer out, List<Block> blocks) {
     group = null;
   }
 
-  for (final block in blocks) {
+  for (final (i, block) in blocks.indexed) {
     switch (block) {
       case ImageBlock():
         closeGroup();
         closeLists(0);
-        out.write('${_imageHtml(block)}\n');
+        final next = i + 1 < blocks.length ? blocks[i + 1] : null;
+        if (next is ParagraphBlock && next.type == BlockType.caption) {
+          // Written with its caption, below. A picture the text flows
+          // around floats with its caption: the figure floats.
+          final float = block.align.isFloat;
+          final width = block.width;
+          final figureStyle = float
+              ? ' style="${_floatStyle(block.align)}'
+                    '${width == null ? '' : '; width: ${formatCssPx(width)}'}"'
+              : '';
+          out.write('<figure$figureStyle>${_imageHtml(block, inFloat: float)}');
+        } else {
+          out.write('${_imageHtml(block)}\n');
+        }
       case TableBlock():
         closeGroup();
         closeLists(0);
@@ -68,6 +81,14 @@ void _writeBlocks(StringBuffer out, List<Block> blocks) {
         switch (type) {
           case BlockType.paragraph:
             out.write('<p$align>${_inline(content)}</p>\n');
+          case BlockType.caption:
+            // After its image, inside the <figure> opened there; on its own,
+            // in a figure of its own.
+            final previous = i > 0 ? blocks[i - 1] : null;
+            if (previous is! ImageBlock) out.write('<figure>');
+            out.write(
+              '<figcaption$align>${_inline(content)}</figcaption></figure>\n',
+            );
           case BlockType.heading1 || BlockType.heading2 || BlockType.heading3:
             final level = type.index - BlockType.heading1.index + 1;
             out.write('<h$level$align>${_inline(content)}</h$level>\n');
@@ -352,13 +373,23 @@ String _cellHtml(TableBlockCell cell) {
 
 /// `<img>` shown as a block, aligned with auto margins (what browsers and
 /// most editors understand), with its width in pixels when set.
-String _imageHtml(ImageBlock image) {
-  final style = switch (image.align) {
-    ImageAlign.left => 'display: block',
-    ImageAlign.center =>
-      'display: block; margin-left: auto; margin-right: auto',
-    ImageAlign.right => 'display: block; margin-left: auto',
-  };
+/// `float` and the margins keeping text off a picture's free sides.
+String _floatStyle(ImageAlign align) => align == ImageAlign.floatLeft
+    ? 'float: left; margin: 0 16px 8px 0'
+    : 'float: right; margin: 0 0 8px 16px';
+
+/// An `<img>`; [inFloat] for one in a floating figure, which places it.
+String _imageHtml(ImageBlock image, {bool inFloat = false}) {
+  final style = inFloat
+      ? 'display: block'
+      : switch (image.align) {
+          ImageAlign.left => 'display: block',
+          ImageAlign.center =>
+            'display: block; margin-left: auto; margin-right: auto',
+          ImageAlign.right => 'display: block; margin-left: auto',
+          ImageAlign.floatLeft ||
+          ImageAlign.floatRight => _floatStyle(image.align),
+        };
   final width = image.width;
   return '<img src="${escapeHtmlAttribute(image.src)}" '
       'alt="${escapeHtmlAttribute(image.alt)}"'

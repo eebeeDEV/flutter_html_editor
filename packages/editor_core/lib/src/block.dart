@@ -28,7 +28,10 @@ enum BlockType {
   bulletList,
   numberedList,
   quote,
-  codeBlock;
+  codeBlock,
+
+  /// A picture's caption: the line under an image, `<figcaption>` in HTML.
+  caption;
 
   bool get isList => this == bulletList || this == numberedList;
   bool get isHeading =>
@@ -141,8 +144,26 @@ final class ParagraphBlock extends Block {
       : 'ParagraphBlock($id, $format, $content)';
 }
 
-/// Where an [ImageBlock] sits horizontally.
-enum ImageAlign { left, center, right }
+/// Where an [ImageBlock] sits horizontally. [floatLeft] and [floatRight]
+/// put it at that side with the text after it flowing around it (CSS
+/// `float`).
+enum ImageAlign {
+  left,
+  center,
+  right,
+  floatLeft,
+  floatRight;
+
+  /// Whether text flows around the picture.
+  bool get isFloat => this == floatLeft || this == floatRight;
+
+  /// The side it sits at, without the text flow.
+  ImageAlign get side => switch (this) {
+    floatLeft => left,
+    floatRight => right,
+    _ => this,
+  };
+}
 
 /// A picture on its own line between text blocks.
 ///

@@ -19,6 +19,8 @@ class EditorStyles {
     this.headingScales = const [2.0, 1.6, 1.3],
     this.quoteBorderColor = const Color(0x66808080),
     this.quoteTextColor = const Color(0xFF5F6368),
+    this.captionTextColor = const Color(0xFF5F6368),
+    this.captionScale = 0.875,
     this.codeBlockBackground = const Color(0x14808080),
     this.listIndent = 24,
     this.listMarkerWidth = 28,
@@ -34,6 +36,10 @@ class EditorStyles {
   final List<double> headingScales;
   final Color quoteBorderColor;
   final Color quoteTextColor;
+
+  /// Image captions: their colour, and their size relative to body text.
+  final Color captionTextColor;
+  final double captionScale;
   final Color codeBlockBackground;
 
   /// Extra left inset per list nesting level.
@@ -135,6 +141,10 @@ class EditorStyles {
         height: 1.3,
       ),
       BlockType.quote => base.copyWith(color: quoteTextColor),
+      BlockType.caption => base.copyWith(
+        color: captionTextColor,
+        fontSize: size * captionScale,
+      ),
       BlockType.codeBlock => base.copyWith(
         fontFamily: codeFontFamily,
         fontFamilyFallback: codeFontFallback,
@@ -180,6 +190,8 @@ class EditorStyles {
       _doublesEqual(other.headingScales, headingScales) &&
       other.quoteBorderColor == quoteBorderColor &&
       other.quoteTextColor == quoteTextColor &&
+      other.captionTextColor == captionTextColor &&
+      other.captionScale == captionScale &&
       other.codeBlockBackground == codeBlockBackground &&
       other.listIndent == listIndent &&
       other.listMarkerWidth == listMarkerWidth &&
@@ -196,6 +208,8 @@ class EditorStyles {
     Object.hashAll(headingScales),
     quoteBorderColor,
     quoteTextColor,
+    captionTextColor,
+    captionScale,
     codeBlockBackground,
     listIndent,
     listMarkerWidth,

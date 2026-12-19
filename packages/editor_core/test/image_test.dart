@@ -295,7 +295,15 @@ void main() {
         only('<img src="a.png" style="display:block;margin-left:auto">').align,
         ImageAlign.right,
       );
-      expect(only('<img src="a.png" align="right">').align, ImageAlign.right);
+      // The old align attribute and float let the text flow around.
+      expect(
+        only('<img src="a.png" align="right">').align,
+        ImageAlign.floatRight,
+      );
+      expect(
+        only('<img src="a.png" style="float: left">').align,
+        ImageAlign.floatLeft,
+      );
       expect(
         only('<p style="text-align: center"><img src="a.png"></p>').align,
         ImageAlign.center,

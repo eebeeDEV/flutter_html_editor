@@ -52,7 +52,8 @@ to it.
    shortcuts, nested-list HTML in and out
 5. ✅ Images: `ImageBlock` (src, alt, width, left/center/right), caret
    before/after an image, Enter/Backspace/Delete around it, click to select,
-   drag the corner to resize, image bar (align, edit, delete),
+   drag the corner to resize, image bar (align, wrap text, caption, edit,
+   delete),
    `showImageDialog` (address or `pickImage` file → embedded data URI),
    `<img>` in and out of HTML with only safe sources (http(s), relative,
    raster `data:image/…`; no SVG); custom loading via `imageProvider`
@@ -180,6 +181,19 @@ to it.
     core. The view scrolls to a caret or match that is far off
     (Ctrl+End, Find, arrows after scrolling away), and Page Up/Down move
     by a screen (Shift selects).
+21. ✅ Image captions: a `caption` line under a picture (smaller, grey,
+    aligned like the picture and following it when it is realigned),
+    added or reached with the image bar's Caption button
+    (`Editor.editCaption`, `captionOf`) or the text style menu. Enter at
+    its end goes on with a normal paragraph; Backspace in an empty one
+    removes it. Written and read as
+    `<figure><img><figcaption>…</figcaption></figure>`.
+22. ✅ Text flowing around pictures: `ImageAlign.floatLeft` and
+    `floatRight` (the image bar's two "Wrap text" buttons). The text
+    blocks after the picture (and its caption) run beside it, then on at
+    full width below it; tables and other pictures go below it. Written
+    as CSS `float` (on the `<figure>` when there is a caption); `float`
+    and the old `align="left|right"` are read back.
 
 ## Known gaps
 
@@ -216,7 +230,11 @@ to it.
   pixels: percentage widths in loaded HTML only count when the table has
   a pixel width. Lists inside quotes are
   flattened. Images inside lists, quotes or text lines become their own
-  block (no inline images, no captions or text wrapping around images).
+  block (no inline images). Text flows around a picture for at most 30
+  text blocks after it, and only at the top level (a picture in a table
+  cell that floats is shown at its side, without the flow); the text
+  after those blocks starts below the picture, where a browser would
+  keep it flowing.
 - Embedded images are stored in the HTML as base64, so large pictures make
   large documents; apps can upload files and insert URLs instead.
 - On the web, pictures from servers without CORS headers are shown with a

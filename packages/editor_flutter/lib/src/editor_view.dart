@@ -12,6 +12,7 @@ import 'package:flutter/widgets.dart';
 
 import 'blocks/block_box.dart';
 import 'blocks/block_frame.dart';
+import 'blocks/float_group.dart';
 import 'blocks/image_block_view.dart';
 import 'blocks/paragraph_block_view.dart';
 import 'blocks/table_block_view.dart';
@@ -2157,19 +2158,37 @@ class _EditorViewState extends State<EditorView>
     EditorBlockBox? best;
     String? bestId;
     var bestDistance = double.infinity;
+    // Among blocks at the point's height (a picture the text flows around
+    // and the text beside it), the one nearest sideways.
+    var bestSideways = double.infinity;
+    // Blocks below the point seen since one at its height.
+    var below = 0;
     for (final block in document.blocks) {
       final box = _renderFor(block.id);
       if (box == null) continue;
-      final dy = box.globalToLocal(global).dy;
+      final local = box.globalToLocal(global);
+      final dy = local.dy;
       final distance = dy < 0
           ? -dy
           : (dy > box.size.height ? dy - box.size.height : 0.0);
-      if (distance < bestDistance) {
+      final dx = local.dx;
+      final sideways = dx < 0
+          ? -dx
+          : (dx > box.size.width ? dx - box.size.width : 0.0);
+      if (distance < bestDistance ||
+          distance == bestDistance && sideways < bestSideways) {
         best = box;
         bestId = block.id;
         bestDistance = distance;
+        bestSideways = sideways;
       }
-      if (distance == 0) break;
+      if (distance == 0 && sideways == 0) break;
+      // Past the blocks at the point's height: the rest are further down.
+      // Not at once: beside a picture the text flows around, its caption
+      // (lower down) comes before the text (see _items).
+      if (bestDistance == 0 && dy < 0 && ++below > _maxFlowBlocks + 1) {
+        break;
+      }
     }
     if (best == null || bestId == null) return null;
 
@@ -2322,6 +2341,76 @@ class _EditorViewState extends State<EditorView>
     });
   }
 
+  /// The most text blocks laid out next to one picture the text flows
+  /// around; more than enough to cover a picture of usual size.
+  static const _maxFlowBlocks = 30;
+
+  Document? _itemsDocument;
+  List<(int, int)> _itemsCache = const [];
+
+  /// The list's items, as ranges of top-level block indices: one block
+  /// each, but a picture the text flows around comes with its caption and
+  /// the text blocks after it.
+  List<(int, int)> _items(Document document) {
+    if (identical(document, _itemsDocument)) return _itemsCache;
+    final blocks = document.blocks;
+    final items = <(int, int)>[];
+    var i = 0;
+    while (i < blocks.length) {
+      final block = blocks[i];
+      var end = i + 1;
+      if (block is ImageBlock && block.align.isFloat) {
+        if (end < blocks.length && _isCaption(blocks[end])) end++;
+        final flowStart = end;
+        while (end < blocks.length &&
+            end - flowStart < _maxFlowBlocks &&
+            blocks[end] is ParagraphBlock) {
+          end++;
+        }
+      }
+      items.add((i, end));
+      i = end;
+    }
+    _itemsDocument = document;
+    return _itemsCache = items;
+  }
+
+  static bool _isCaption(Block block) =>
+      block is ParagraphBlock && block.type == BlockType.caption;
+
+  Widget _itemView(
+    _Look look,
+    Document document,
+    (int, int) item, {
+    required ({int first, int last})? selected,
+  }) {
+    final (start, end) = item;
+    final blocks = document.blocks;
+    final ordinals = _ordinals(document);
+    final spacing = widget.paragraphSpacing;
+    Widget view(int i, {bool bare = false}) => _blockView(
+      look,
+      blocks,
+      i,
+      ordinals: ordinals,
+      selected: selected,
+      spacing: spacing,
+      bare: bare,
+    );
+    final image = blocks[start];
+    if (image is! ImageBlock || !image.align.isFloat) return view(start);
+    final hasCaption = start + 1 < end && _isCaption(blocks[start + 1]);
+    final flowStart = hasCaption ? start + 2 : start + 1;
+    return FloatGroup(
+      right: image.align == ImageAlign.floatRight,
+      picture: view(start, bare: true),
+      caption: hasCaption ? view(start + 1, bare: true) : null,
+      flow: [for (var i = flowStart; i < end; i++) view(i)],
+      bottomGap: end < blocks.length || flowStart < end ? spacing : 0,
+      captionGap: spacing / 3,
+    );
+  }
+
   Document? _ordinalsDocument;
   List<int?> _ordinalsCache = const [];
 
@@ -2409,14 +2498,12 @@ class _EditorViewState extends State<EditorView>
             child: ListView.builder(
               controller: _scrollController,
               padding: widget.padding,
-              itemCount: document.length,
-              itemBuilder: (context, i) => _blockView(
+              itemCount: _items(document).length,
+              itemBuilder: (context, i) => _itemView(
                 look,
-                document.blocks,
-                i,
-                ordinals: _ordinals(document),
+                document,
+                _items(document)[i],
                 selected: topSelected,
-                spacing: widget.paragraphSpacing,
               ),
             ),
           ),
@@ -2498,6 +2585,7 @@ class _EditorViewState extends State<EditorView>
     required List<int?> ordinals,
     required ({int first, int last})? selected,
     required double spacing,
+    bool bare = false,
   }) {
     final block = siblings[i];
     final start = look.start;
@@ -2507,42 +2595,56 @@ class _EditorViewState extends State<EditorView>
         selected != null && i >= selected.first && i <= selected.last;
     final previous = i > 0 ? siblings[i - 1] : null;
     final next = i + 1 < siblings.length ? siblings[i + 1] : null;
-    final bottom = next == null ? 0.0 : spacing;
+    final bottom = next == null
+        ? 0.0
+        // A caption sits close under its picture.
+        : block is ImageBlock &&
+              next is ParagraphBlock &&
+              next.type == BlockType.caption
+        ? spacing / 3
+        : spacing;
     switch (block) {
       case ImageBlock():
+        final picture = ImageBlockView(
+          key: _keyFor(block.id),
+          image: block,
+          provider: _providerFor(block.src),
+          caretColor: look.caretColor,
+          selectionColor: look.selectionColor,
+          highlighted:
+              inSelection &&
+              (i > selected.first || start.offset == 0) &&
+              (i < selected.last || end.offset == 1),
+          showControls: look.selectedImage == block.id && !_readOnly,
+          handleLinks: _handleLinksFor(block.id),
+          caretOffset: block.id == selection.extent.blockId
+              ? selection.extent.offset
+              : null,
+          showCaret: look.showCaret,
+          onResized: (width) => _editor.updateImage(block.id, width: width),
+          onAlign: (align) => _editor.updateImage(block.id, align: align),
+          onCaption: () {
+            _editor.editCaption(block.id);
+            _focusNode.requestFocus();
+          },
+          onEdit: widget.onImageRequested,
+          onDelete: () {
+            _editor.selectImage(block.id);
+            _editor.deleteSelection();
+            _focusNode.requestFocus();
+          },
+        );
+        // In a picture's group (see _itemView), placed by the group.
+        if (bare) return picture;
         return Padding(
           padding: EdgeInsets.only(bottom: bottom),
           child: Align(
-            alignment: switch (block.align) {
-              ImageAlign.left => Alignment.centerLeft,
-              ImageAlign.center => Alignment.center,
+            alignment: switch (block.align.side) {
               ImageAlign.right => Alignment.centerRight,
+              ImageAlign.center => Alignment.center,
+              _ => Alignment.centerLeft,
             },
-            child: ImageBlockView(
-              key: _keyFor(block.id),
-              image: block,
-              provider: _providerFor(block.src),
-              caretColor: look.caretColor,
-              selectionColor: look.selectionColor,
-              highlighted:
-                  inSelection &&
-                  (i > selected.first || start.offset == 0) &&
-                  (i < selected.last || end.offset == 1),
-              showControls: look.selectedImage == block.id && !_readOnly,
-              handleLinks: _handleLinksFor(block.id),
-              caretOffset: block.id == selection.extent.blockId
-                  ? selection.extent.offset
-                  : null,
-              showCaret: look.showCaret,
-              onResized: (width) => _editor.updateImage(block.id, width: width),
-              onAlign: (align) => _editor.updateImage(block.id, align: align),
-              onEdit: widget.onImageRequested,
-              onDelete: () {
-                _editor.selectImage(block.id);
-                _editor.deleteSelection();
-                _focusNode.requestFocus();
-              },
-            ),
+            child: picture,
           ),
         );
       case TableBlock():
@@ -2579,7 +2681,7 @@ class _EditorViewState extends State<EditorView>
             ? spacing / 2
             : spacing;
         return Padding(
-          padding: EdgeInsets.only(bottom: gap),
+          padding: EdgeInsets.only(bottom: bare ? 0 : gap),
           child: BlockFrame(
             format: format,
             textStyle: textStyle,
