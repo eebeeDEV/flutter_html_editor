@@ -120,6 +120,7 @@ abstract class PureEditorStrings {
   String get center;
   String get alignRight;
   String get justify;
+  String get rightToLeft;
 
   // Tables.
   String get insertTable;
@@ -313,6 +314,9 @@ class PureEditorStringsEn extends PureEditorStrings {
   String get alignRight => 'Align right';
   @override
   String get justify => 'Justify';
+
+  @override
+  String get rightToLeft => 'Right-to-left text';
 
   @override
   String get insertTable => 'Insert table';

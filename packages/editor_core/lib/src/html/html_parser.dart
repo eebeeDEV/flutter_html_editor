@@ -468,13 +468,18 @@ class _DocumentBuilder {
   String? _skipping;
   int _skipDepth = 0;
 
-  /// Open block elements with their `text-align` (or `align`), if any;
-  /// a picture inside a centered paragraph is centered.
-  final List<(String, BlockAlignment?)> _alignments = [];
+  /// Open block elements with their `text-align` (or `align`) and `dir`
+  /// (or `direction`), if any; a picture inside a centered paragraph is
+  /// centered.
+  final List<(String, BlockAlignment?, BlockDirection?)> _alignments = [];
 
   /// The innermost open `text-align`, if any.
   BlockAlignment? get _alignment =>
       _alignments.reversed.map((a) => a.$2).nonNulls.firstOrNull;
+
+  /// The innermost open `dir`, if any.
+  BlockDirection? get _direction =>
+      _alignments.reversed.map((a) => a.$3).nonNulls.firstOrNull;
 
   void _image(Map<String, String> attributes) {
     final src = sanitizeImageSrc(attributes['src'] ?? '');
@@ -551,10 +556,25 @@ class _DocumentBuilder {
             ?.trim()
             .toLowerCase();
     return switch (value) {
-      'left' || 'start' => BlockAlignment.left,
+      'start' => BlockAlignment.start,
+      'left' => BlockAlignment.left,
       'center' || 'middle' => BlockAlignment.center,
       'right' || 'end' => BlockAlignment.right,
       'justify' => BlockAlignment.justify,
+      _ => null,
+    };
+  }
+
+  /// The `dir` attribute (or CSS `direction`) of a block element.
+  BlockDirection? _dir(String tag, Map<String, String> attributes) {
+    final value =
+        (attributes['dir'] ?? _styleMap(_style(tag, attributes))['direction'])
+            ?.trim()
+            .toLowerCase();
+    return switch (value) {
+      'rtl' => BlockDirection.rtl,
+      'ltr' => BlockDirection.ltr,
+      'auto' => BlockDirection.auto,
       _ => null,
     };
   }
@@ -634,7 +654,11 @@ class _DocumentBuilder {
     if (_blockElements.contains(name)) {
       _breakBlock();
       if (!_voidElements.contains(name) && !tag.selfClosing) {
-        _alignments.add((name, _textAlign(name, tag.attributes)));
+        _alignments.add((
+          name,
+          _textAlign(name, tag.attributes),
+          _dir(name, tag.attributes),
+        ));
       }
       if (_containerElements.contains(name)) {
         _containers.add(name);
@@ -1060,9 +1084,15 @@ class _DocumentBuilder {
   void _breakBlock({bool force = false}) {
     _atPreStart = false;
     var format = _currentFormat();
+    final direction = _direction;
+    if (direction != null) format = format.copyWith(direction: direction);
     final alignment = _alignment;
     if (alignment != null && format.type != BlockType.codeBlock) {
-      format = format.copyWith(alignment: alignment);
+      // Left in a left-to-right paragraph is its natural side.
+      final text = _runs.map((r) => r.text).join();
+      format = format.copyWith(
+        alignment: alignment.normalizedFor(format.resolveDirection(text)),
+      );
     }
     if (format.type != BlockType.codeBlock &&
         _runs.isNotEmpty &&
@@ -1134,7 +1164,7 @@ class _DocumentBuilder {
         return BlockFormat(
           BlockType.checkList,
           indent,
-          BlockAlignment.left,
+          BlockAlignment.start,
           itemCheck?.checked ?? listCheck?.checked ?? false,
         );
       }

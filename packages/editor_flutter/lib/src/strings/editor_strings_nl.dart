@@ -106,6 +106,9 @@ class PureEditorStringsNl extends PureEditorStrings {
   String get alignRight => 'Rechts uitlijnen';
   @override
   String get justify => 'Uitvullen';
+
+  @override
+  String get rightToLeft => 'Tekst van rechts naar links';
   @override
   String get insertTable => 'Tabel invoegen';
   @override

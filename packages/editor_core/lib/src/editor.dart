@@ -583,7 +583,7 @@ class Editor {
   }
 
   static BlockAlignment _captionAlignment(ImageAlign align) => switch (align) {
-    ImageAlign.left || ImageAlign.floatLeft => BlockAlignment.left,
+    ImageAlign.left || ImageAlign.floatLeft => BlockAlignment.start,
     ImageAlign.center => BlockAlignment.center,
     ImageAlign.right || ImageAlign.floatRight => BlockAlignment.right,
   };
@@ -1166,8 +1166,8 @@ class Editor {
     '``` ': BlockFormat(BlockType.codeBlock),
     '[] ': BlockFormat(BlockType.checkList),
     '[ ] ': BlockFormat(BlockType.checkList),
-    '[x] ': BlockFormat(BlockType.checkList, 0, BlockAlignment.left, true),
-    '[X] ': BlockFormat(BlockType.checkList, 0, BlockAlignment.left, true),
+    '[x] ': BlockFormat(BlockType.checkList, 0, BlockAlignment.start, true),
+    '[X] ': BlockFormat(BlockType.checkList, 0, BlockAlignment.start, true),
   };
 
   /// After a space was typed: "# " at the start of a paragraph becomes a
@@ -1192,7 +1192,10 @@ class Editor {
       SetBlockFormat(
         block.id,
         block.format,
-        format.copyWith(alignment: block.format.alignment),
+        format.copyWith(
+          alignment: block.format.alignment,
+          direction: block.format.direction,
+        ),
       ),
     );
     tx.commit(DocSelection.collapsed(DocPosition(block.id, 0)), EditKind.other);
@@ -1574,20 +1577,62 @@ class Editor {
   }
 
   /// Aligns every selected text block (also in selected table cells).
+  /// Left in a left-to-right block (right in a right-to-left one) is
+  /// stored as [BlockAlignment.start], so it follows the direction.
   void setAlignment(BlockAlignment alignment) {
     final tx = _TransactionBuilder(this);
     for (final block in selectedBlocks) {
-      if (block.format.alignment == alignment) continue;
+      final aligned = alignment.normalizedFor(directionOf(block));
+      if (block.format.alignment == aligned) continue;
       tx.add(
         SetBlockFormat(
           block.id,
           block.format,
-          block.format.copyWith(alignment: alignment),
+          block.format.copyWith(alignment: aligned),
         ),
       );
     }
     tx.commit(_selection, EditKind.other);
   }
+
+  /// The direction of blocks that no letter decides (empty, digits only):
+  /// the app's, which the editor view sets from the surrounding
+  /// `Directionality`. [BlockDirection.ltr] or [BlockDirection.rtl].
+  BlockDirection defaultDirection = BlockDirection.ltr;
+
+  /// Which way [block]'s text runs: ltr or rtl.
+  BlockDirection directionOf(ParagraphBlock block) =>
+      block.directionOr(defaultDirection);
+
+  /// The direction (ltr or rtl) shared by every selected text block, or
+  /// null when they differ. Drives the text direction button.
+  BlockDirection? get direction {
+    final directions = selectedBlocks.map(directionOf).toSet();
+    return directions.length == 1 ? directions.single : null;
+  }
+
+  /// Sets which way every selected text block runs (also in selected table
+  /// cells); [BlockDirection.auto] lets the first letter decide again.
+  void setDirection(BlockDirection direction) {
+    final tx = _TransactionBuilder(this);
+    for (final block in selectedBlocks) {
+      if (block.format.direction == direction) continue;
+      tx.add(
+        SetBlockFormat(
+          block.id,
+          block.format,
+          block.format.copyWith(direction: direction),
+        ),
+      );
+    }
+    tx.commit(_selection, EditKind.other);
+  }
+
+  /// Switches the selected text blocks between left to right and right to
+  /// left (the toolbar button).
+  void toggleDirection() => setDirection(
+    direction == BlockDirection.rtl ? BlockDirection.ltr : BlockDirection.rtl,
+  );
 
   /// Nests the selected list items one level deeper (Tab). Returns false if
   /// no list item is selected, so the caller can let Tab do something else.

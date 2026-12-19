@@ -209,6 +209,12 @@ class _PureEditorState extends State<PureEditor>
       ]),
       type(s.quote, Icons.format_quote, BlockType.quote, ['blockquote']),
       type(s.codeBlock, Icons.code, BlockType.codeBlock, ['code', 'pre']),
+      PureEditorSlashCommand(
+        label: s.rightToLeft,
+        icon: const Icon(Icons.format_textdirection_r_to_l),
+        keywords: const ['rtl', 'direction', 'hebrew', 'arabic'],
+        onSelected: (c) => c.editor.toggleDirection(),
+      ),
       // The text typed next is raised or lowered.
       PureEditorSlashCommand(
         label: s.superscript,
@@ -1203,10 +1209,12 @@ class _PureEditorState extends State<PureEditor>
 
   /// Plain arrows (with Shift, selecting). Returns false for other keys.
   bool _arrowKey(LogicalKeyboardKey key, bool shift) {
+    // In right-to-left text, Left moves forward (to the next letter).
+    final rtl = _caretInRtl;
     if (key == LogicalKeyboardKey.arrowLeft) {
-      _editor.moveLeft(extend: shift);
+      rtl ? _editor.moveRight(extend: shift) : _editor.moveLeft(extend: shift);
     } else if (key == LogicalKeyboardKey.arrowRight) {
-      _editor.moveRight(extend: shift);
+      rtl ? _editor.moveLeft(extend: shift) : _editor.moveRight(extend: shift);
     } else if (key == LogicalKeyboardKey.arrowUp) {
       _moveVertically(up: true, extend: shift);
     } else if (key == LogicalKeyboardKey.arrowDown) {
@@ -1276,8 +1284,14 @@ class _PureEditorState extends State<PureEditor>
   ) {
     final byWord = apple ? alt && !primary : primary && !alt;
     final byLine = apple && primary && !alt;
-    const left = LogicalKeyboardKey.arrowLeft;
-    const right = LogicalKeyboardKey.arrowRight;
+    // In right-to-left text the arrows swap: Left moves forward.
+    final rtl = _caretInRtl;
+    final left = rtl
+        ? LogicalKeyboardKey.arrowRight
+        : LogicalKeyboardKey.arrowLeft;
+    final right = rtl
+        ? LogicalKeyboardKey.arrowLeft
+        : LogicalKeyboardKey.arrowRight;
     const backspace = LogicalKeyboardKey.backspace;
     const delete = LogicalKeyboardKey.delete;
     if (byWord) {
@@ -1309,6 +1323,16 @@ class _PureEditorState extends State<PureEditor>
           : () => _moveToLineEdge(end: true, extend: shift);
     }
     return null;
+  }
+
+  /// Whether the caret is in a right-to-left block, where the Left arrow
+  /// moves forward.
+  bool get _caretInRtl {
+    final document = _editor.document;
+    final id = _editor.selection.extent.blockId;
+    final block = document.contains(id) ? document.blockById(id) : null;
+    return block is ParagraphBlock &&
+        _editor.directionOf(block) == BlockDirection.rtl;
   }
 
   /// The start ([end] false) or end of the visual line holding the caret.
@@ -1952,11 +1976,14 @@ class _PureEditorState extends State<PureEditor>
       final box = _renderFor(block.id);
       if (box == null || !box.attached) continue;
       final local = box.globalToLocal(global);
-      // The box sits in the marker column, left of the text, beside its
-      // first line.
+      // The box sits in the marker column before the text (left of it,
+      // or right in right-to-left text), beside its first line.
       final firstLine = box.caretRect(0);
-      if (local.dx >= -widget.styles.listMarkerWidth &&
-          local.dx < 0 &&
+      final before = _editor.directionOf(block) == BlockDirection.rtl
+          ? local.dx - box.size.width
+          : -local.dx;
+      if (before > 0 &&
+          before <= widget.styles.listMarkerWidth &&
           local.dy >= firstLine.top - 2 &&
           local.dy <= firstLine.bottom + 2) {
         return block.id;
@@ -3042,6 +3069,10 @@ class _PureEditorState extends State<PureEditor>
 
   @override
   Widget build(BuildContext context) {
+    // Empty lines run the app's way.
+    _editor.defaultDirection = Directionality.of(context) == TextDirection.rtl
+        ? BlockDirection.rtl
+        : BlockDirection.ltr;
     final document = widget.controller.document;
     final selection = widget.controller.selection;
     final (start, end) = document.ordered(selection);
@@ -3349,52 +3380,64 @@ class _PureEditorState extends State<PureEditor>
             : spacing;
         return Padding(
           padding: EdgeInsets.only(bottom: bare ? 0 : gap),
-          child: BlockFrame(
-            format: format,
-            textStyle: textStyle,
-            styles: widget.styles,
-            ordinal: ordinals[i],
-            onToggleChecked: _readOnly
-                ? null
-                : () => _editor.toggleChecked(block.id),
-            checkboxLabel: block.text,
-            groupStart: !sameAsPrevious,
-            groupEnd: !sameAsNext,
-            child: ParagraphBlockView(
-              key: _keyFor(block.id),
-              content: block.content,
-              style: textStyle,
-              textAlign: switch (format.alignment) {
-                BlockAlignment.left => TextAlign.left,
-                BlockAlignment.center => TextAlign.center,
-                BlockAlignment.right => TextAlign.right,
-                BlockAlignment.justify => TextAlign.justify,
-              },
+          // Each block runs its own way: list markers, quote bars and the
+          // start side follow it.
+          child: Directionality(
+            textDirection: _editor.directionOf(block) == BlockDirection.rtl
+                ? TextDirection.rtl
+                : TextDirection.ltr,
+            child: BlockFrame(
+              format: format,
+              textStyle: textStyle,
               styles: widget.styles,
-              caretColor: look.caretColor,
-              selectionColor: look.selectionColor,
-              selection: inSelection
-                  ? TextRange(
-                      start: i == selected.first ? start.offset : 0,
-                      end: i == selected.last ? end.offset : block.length,
-                    )
-                  : null,
-              selectsLineBreak: inSelection && i < selected.last,
-              composing:
-                  block.id == _imeBlockId &&
-                      !_composing.isCollapsed &&
-                      _composing.end <= block.length
-                  ? _composing
-                  : null,
-              caretOffset: block.id == look.caret.blockId
-                  ? look.caret.offset
-                  : null,
-              showCaret: look.showCaret,
-              handleLinks: _handleLinksFor(block.id),
-              findMatches: widget.controller.find.matchesIn(block.id),
-              findMatchColor: widget.findMatchColor,
-              placeholder: _placeholderFor(block, textStyle),
-              semantics: _paragraphSemantics(block, look, ordinal: ordinals[i]),
+              ordinal: ordinals[i],
+              onToggleChecked: _readOnly
+                  ? null
+                  : () => _editor.toggleChecked(block.id),
+              checkboxLabel: block.text,
+              groupStart: !sameAsPrevious,
+              groupEnd: !sameAsNext,
+              child: ParagraphBlockView(
+                key: _keyFor(block.id),
+                content: block.content,
+                style: textStyle,
+                textAlign: switch (format.alignment) {
+                  BlockAlignment.start => TextAlign.start,
+                  BlockAlignment.left => TextAlign.left,
+                  BlockAlignment.center => TextAlign.center,
+                  BlockAlignment.right => TextAlign.right,
+                  BlockAlignment.justify => TextAlign.justify,
+                },
+                styles: widget.styles,
+                caretColor: look.caretColor,
+                selectionColor: look.selectionColor,
+                selection: inSelection
+                    ? TextRange(
+                        start: i == selected.first ? start.offset : 0,
+                        end: i == selected.last ? end.offset : block.length,
+                      )
+                    : null,
+                selectsLineBreak: inSelection && i < selected.last,
+                composing:
+                    block.id == _imeBlockId &&
+                        !_composing.isCollapsed &&
+                        _composing.end <= block.length
+                    ? _composing
+                    : null,
+                caretOffset: block.id == look.caret.blockId
+                    ? look.caret.offset
+                    : null,
+                showCaret: look.showCaret,
+                handleLinks: _handleLinksFor(block.id),
+                findMatches: widget.controller.find.matchesIn(block.id),
+                findMatchColor: widget.findMatchColor,
+                placeholder: _placeholderFor(block, textStyle),
+                semantics: _paragraphSemantics(
+                  block,
+                  look,
+                  ordinal: ordinals[i],
+                ),
+              ),
             ),
           ),
         );
