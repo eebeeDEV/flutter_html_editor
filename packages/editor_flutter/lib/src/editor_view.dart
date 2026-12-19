@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' show AdaptiveTextSelectionToolbar;
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -21,6 +22,7 @@ import 'blocks/table_block_view.dart';
 import 'clipboard/rich_clipboard.dart';
 import 'drop/file_drop.dart';
 import 'editor_controller.dart';
+import 'editor_strings.dart';
 import 'editor_styles.dart';
 import 'find_bar.dart';
 
@@ -51,6 +53,7 @@ class PureEditor extends StatefulWidget {
     this.findMatchColor = const Color(0x80FFD54F),
     this.placeholder,
     this.placeholderStyle,
+    this.semanticsLabel,
     this.dropImages = true,
     this.maxDroppedImageBytes = 10 * 1024 * 1024,
     this.onImageDropped,
@@ -111,6 +114,12 @@ class PureEditor extends StatefulWidget {
   /// default its colour at 40% opacity.
   final TextStyle? placeholderStyle;
 
+  /// What screen readers call the editor, such as "Message". Each
+  /// paragraph inside is read as an editable text of its own (plain text
+  /// while read-only), headings with their level and list items with their
+  /// bullet or number.
+  final String? semanticsLabel;
+
   /// Takes pictures (PNG, JPEG, GIF, WebP) dragged onto the editor from
   /// outside the app and dropped: from Finder or Explorer, the desktop, a
   /// browser. They go in where they are dropped. In a browser, on macOS
@@ -138,6 +147,9 @@ class _PureEditorState extends State<PureEditor>
       widget.focusNode ?? (_ownFocusNode ??= FocusNode());
 
   final ScrollController _scrollController = ScrollController();
+
+  /// What screen readers can do in a paragraph.
+  late final _semanticsActions = _SemanticsActions(this);
   final Map<String, GlobalKey> _blockKeys = {};
 
   /// Keys of table cells' boxes (with their padding), by cell id.
@@ -391,7 +403,11 @@ class _PureEditorState extends State<PureEditor>
       this,
       TextInputConfiguration(
         viewId: View.of(context).viewId,
-        enableDeltaModel: true,
+        // In a browser with a screen reader the engine types through its
+        // own text areas, which don't report deltas: whole values then,
+        // turned into deltas by updateEditingValue.
+        enableDeltaModel:
+            !(kIsWeb && SemanticsBinding.instance.semanticsEnabled),
         inputType: TextInputType.multiline,
         inputAction: TextInputAction.newline,
       ),
@@ -672,8 +688,64 @@ class _PureEditorState extends State<PureEditor>
 
   @override
   void updateEditingValue(TextEditingValue value) {
-    // Not used: enableDeltaModel makes the engine call
-    // updateEditingValueWithDeltas instead.
+    // Without the delta model (see _openInput): the change from the last
+    // value, as a delta.
+    updateEditingValueWithDeltas([_deltaBetween(_imeValue, value)]);
+  }
+
+  /// The edit that turns [old] into [value]: the text between their
+  /// common start and common end was replaced.
+  static TextEditingDelta _deltaBetween(
+    TextEditingValue old,
+    TextEditingValue value,
+  ) {
+    final before = old.text;
+    final after = value.text;
+    if (before == after) {
+      return TextEditingDeltaNonTextUpdate(
+        oldText: before,
+        selection: value.selection,
+        composing: value.composing,
+      );
+    }
+    final shorter = math.min(before.length, after.length);
+    var start = 0;
+    while (start < shorter &&
+        before.codeUnitAt(start) == after.codeUnitAt(start)) {
+      start++;
+    }
+    var end = 0;
+    while (end < shorter - start &&
+        before.codeUnitAt(before.length - 1 - end) ==
+            after.codeUnitAt(after.length - 1 - end)) {
+      end++;
+    }
+    final removed = TextRange(start: start, end: before.length - end);
+    final inserted = after.substring(start, after.length - end);
+    if (inserted.isEmpty) {
+      return TextEditingDeltaDeletion(
+        oldText: before,
+        deletedRange: removed,
+        selection: value.selection,
+        composing: value.composing,
+      );
+    }
+    if (removed.isCollapsed) {
+      return TextEditingDeltaInsertion(
+        oldText: before,
+        textInserted: inserted,
+        insertionOffset: start,
+        selection: value.selection,
+        composing: value.composing,
+      );
+    }
+    return TextEditingDeltaReplacement(
+      oldText: before,
+      replacementText: inserted,
+      replacedRange: removed,
+      selection: value.selection,
+      composing: value.composing,
+    );
   }
 
   @override
@@ -2739,24 +2811,33 @@ class _PureEditorState extends State<PureEditor>
             onLongPressStart: _onLongPressStart,
             onLongPressMoveUpdate: _onLongPressMove,
             onLongPressEnd: _onLongPressEnd,
-            child: ListView.builder(
-              controller: _scrollController,
-              padding: widget.padding,
-              itemCount: _items(document).length,
-              // Items are keyed by their first block, so when blocks come
-              // or go above one, the list moves its view rather than
-              // building another item's in its place (the view's own
-              // GlobalKey moving it then: in an app that builds the editor
-              // during layout, a picture's image bar can't follow).
-              findChildIndexCallback: (key) =>
-                  key is ValueKey<String> ? _itemIndex[key.value] : null,
-              itemBuilder: (context, i) {
-                final item = _items(document)[i];
-                return KeyedSubtree(
-                  key: ValueKey(document.blocks[item.$1].id),
-                  child: _itemView(look, document, item, selected: topSelected),
-                );
-              },
+            child: Semantics(
+              container: true,
+              label: widget.semanticsLabel,
+              child: ListView.builder(
+                controller: _scrollController,
+                padding: widget.padding,
+                itemCount: _items(document).length,
+                // Items are keyed by their first block, so when blocks come
+                // or go above one, the list moves its view rather than
+                // building another item's in its place (the view's own
+                // GlobalKey moving it then: in an app that builds the editor
+                // during layout, a picture's image bar can't follow).
+                findChildIndexCallback: (key) =>
+                    key is ValueKey<String> ? _itemIndex[key.value] : null,
+                itemBuilder: (context, i) {
+                  final item = _items(document)[i];
+                  return KeyedSubtree(
+                    key: ValueKey(document.blocks[item.$1].id),
+                    child: _itemView(
+                      look,
+                      document,
+                      item,
+                      selected: topSelected,
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         ),
@@ -2922,6 +3003,7 @@ class _PureEditorState extends State<PureEditor>
                 : null,
             showCaret: look.showCaret,
             handleLinks: _handleLinksFor(block.id),
+            semanticsLabel: PureEditorStrings.of(context).horizontalLine,
           ),
         );
       case TableBlock():
@@ -2968,6 +3050,10 @@ class _PureEditorState extends State<PureEditor>
             textStyle: textStyle,
             styles: widget.styles,
             ordinal: ordinals[i],
+            onToggleChecked: _readOnly
+                ? null
+                : () => _editor.toggleChecked(block.id),
+            checkboxLabel: block.text,
             groupStart: !sameAsPrevious,
             groupEnd: !sameAsNext,
             child: ParagraphBlockView(
@@ -3004,10 +3090,54 @@ class _PureEditorState extends State<PureEditor>
               findMatches: widget.controller.find.matchesIn(block.id),
               findMatchColor: widget.findMatchColor,
               placeholder: _placeholderFor(block, textStyle),
+              semantics: _paragraphSemantics(block, look, ordinal: ordinals[i]),
             ),
           ),
         );
     }
+  }
+
+  /// What screen readers are told about paragraph [block].
+  ParagraphSemantics _paragraphSemantics(
+    ParagraphBlock block,
+    _Look look, {
+    int? ordinal,
+  }) {
+    final selection = look.selection;
+    final extent = selection.extent;
+    final hasCaret = extent.blockId == block.id;
+    TextSelection? inBlock;
+    if (hasCaret) {
+      final base = selection.base;
+      final baseOffset = base.blockId == block.id
+          ? base.offset
+          // From another block: before it, or after it.
+          : (look.start == base ? 0 : block.length);
+      inBlock = TextSelection(
+        baseOffset: baseOffset,
+        extentOffset: extent.offset,
+      );
+    }
+    final type = block.type;
+    return ParagraphSemantics(
+      blockId: block.id,
+      actions: _semanticsActions,
+      editable: !_readOnly,
+      focused: hasCaret && _focusNode.hasFocus,
+      selection: inBlock,
+      headingLevel: switch (type) {
+        BlockType.heading1 => 1,
+        BlockType.heading2 => 2,
+        BlockType.heading3 => 3,
+        _ => 0,
+      },
+      prefix: type == BlockType.bulletList || type == BlockType.numberedList
+          ? widget.styles.listMarker(type, block.indent, ordinal)
+          : null,
+      hint: block.length == 0 && _placeholderFor(block, look.style) != null
+          ? widget.placeholder
+          : null,
+    );
   }
 
   Widget _tableView(TableBlock table, _Look look, {required bool highlighted}) {
@@ -3172,3 +3302,64 @@ class _CaretKnobPainter extends CustomPainter {
 
 /// A table's row ([row] true) or column, by [index].
 typedef _TableLine = ({String tableId, bool row, int index});
+
+/// Screen reader actions in a paragraph, done by the editor.
+class _SemanticsActions implements ParagraphSemanticsActions {
+  _SemanticsActions(this._state);
+
+  final _PureEditorState _state;
+  Editor get _editor => _state._editor;
+
+  @override
+  void activate(String blockId) {
+    _state._focusNode.requestFocus();
+    _state._requestKeyboard();
+    if (_editor.selection.extent.blockId != blockId &&
+        _editor.document.contains(blockId)) {
+      final block = _editor.document.blockById(blockId);
+      _editor.setSelection(
+        DocSelection.collapsed(DocPosition(blockId, block.length)),
+      );
+    }
+  }
+
+  @override
+  void setSelection(String blockId, TextSelection selection) {
+    if (!_editor.document.contains(blockId)) return;
+    final length = _editor.document.blockById(blockId).length;
+    int clamp(int offset) => offset.clamp(0, length);
+    _editor.setSelection(
+      DocSelection(
+        base: DocPosition(blockId, clamp(selection.baseOffset)),
+        extent: DocPosition(blockId, clamp(selection.extentOffset)),
+      ),
+    );
+  }
+
+  @override
+  void moveCaret({
+    required bool forward,
+    required bool byWord,
+    required bool extend,
+  }) {
+    switch ((forward, byWord)) {
+      case (true, false):
+        _editor.moveRight(extend: extend);
+      case (false, false):
+        _editor.moveLeft(extend: extend);
+      case (true, true):
+        _editor.moveWordRight(extend: extend);
+      case (false, true):
+        _editor.moveWordLeft(extend: extend);
+    }
+  }
+
+  @override
+  void copy() => _state.copySelection();
+
+  @override
+  void cut() => _state.cutSelection();
+
+  @override
+  void paste() => _state.paste();
+}

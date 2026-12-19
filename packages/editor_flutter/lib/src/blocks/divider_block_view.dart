@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import 'block_box.dart';
@@ -17,7 +18,11 @@ class DividerBlockView extends LeafRenderObjectWidget {
     this.caretOffset,
     this.showCaret = false,
     this.handleLinks = const [],
+    this.semanticsLabel,
   });
+
+  /// What screen readers call the line ("Horizontal line").
+  final String? semanticsLabel;
 
   final double height;
   final Color color;
@@ -44,6 +49,8 @@ class DividerBlockView extends LeafRenderObjectWidget {
         .._highlighted = highlighted
         .._caretOffset = caretOffset
         .._showCaret = showCaret
+        .._semanticsLabel = semanticsLabel
+        .._textDirection = Directionality.maybeOf(context)
         ..handleLinks = handleLinks;
 
   @override
@@ -60,6 +67,8 @@ class DividerBlockView extends LeafRenderObjectWidget {
       ..highlighted = highlighted
       ..caretOffset = caretOffset
       ..showCaret = showCaret
+      ..semanticsLabel = semanticsLabel
+      ..textDirection = Directionality.maybeOf(context)
       ..handleLinks = handleLinks;
   }
 }
@@ -123,6 +132,31 @@ class RenderDividerBlock extends RenderBox with PureEditorBlockBox {
     if (value == _showCaret) return;
     _showCaret = value;
     markNeedsPaint();
+  }
+
+  String? _semanticsLabel;
+  set semanticsLabel(String? value) {
+    if (value == _semanticsLabel) return;
+    _semanticsLabel = value;
+    markNeedsSemanticsUpdate();
+  }
+
+  TextDirection? _textDirection;
+  set textDirection(TextDirection? value) {
+    if (value == _textDirection) return;
+    _textDirection = value;
+    markNeedsSemanticsUpdate();
+  }
+
+  @override
+  void describeSemanticsConfiguration(SemanticsConfiguration config) {
+    super.describeSemanticsConfiguration(config);
+    final label = _semanticsLabel;
+    if (label == null) return;
+    config
+      ..isSemanticBoundary = true
+      ..label = label
+      ..textDirection = _textDirection ?? TextDirection.ltr;
   }
 
   @override

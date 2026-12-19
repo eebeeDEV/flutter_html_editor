@@ -770,15 +770,23 @@ class _Dropdown<T> extends StatelessWidget {
               borderRadius: _selectorRadius,
               border: Border.all(color: colors.outlineVariant),
             ),
-            child: Row(
-              children: [
-                Expanded(child: Text(label, overflow: TextOverflow.ellipsis)),
-                Icon(
-                  Icons.expand_more,
-                  size: 20,
-                  color: colors.onSurfaceVariant,
+            // Screen readers: the tooltip names it, this is its value.
+            child: Semantics(
+              value: label,
+              child: ExcludeSemantics(
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(label, overflow: TextOverflow.ellipsis),
+                    ),
+                    Icon(
+                      Icons.expand_more,
+                      size: 20,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -1016,30 +1024,34 @@ class _Swatch extends StatelessWidget {
     return Tooltip(
       message: '#$hex',
       waitDuration: const Duration(milliseconds: 600),
-      child: InkWell(
-        key: ValueKey('color-swatch-$hex'),
-        onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: Container(
-          width: 24,
-          height: 24,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: selected ? scheme.primary : scheme.outlineVariant,
-              width: selected ? 2.5 : 1,
+      // Screen readers: which one is chosen.
+      child: Semantics(
+        selected: selected,
+        child: InkWell(
+          key: ValueKey('color-swatch-$hex'),
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: Container(
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: selected ? scheme.primary : scheme.outlineVariant,
+                width: selected ? 2.5 : 1,
+              ),
             ),
+            child: selected
+                ? Icon(
+                    Icons.check,
+                    size: 14,
+                    color: color.computeLuminance() > 0.5
+                        ? Colors.black87
+                        : Colors.white,
+                  )
+                : null,
           ),
-          child: selected
-              ? Icon(
-                  Icons.check,
-                  size: 14,
-                  color: color.computeLuminance() > 0.5
-                      ? Colors.black87
-                      : Colors.white,
-                )
-              : null,
         ),
       ),
     );
@@ -1667,6 +1679,39 @@ class _TableSizePickerState extends State<_TableSizePicker> {
   int _pickedRows = 1;
   int _pickedColumns = 1;
 
+  /// The size one step bigger ([by] 1) or smaller (-1), for screen
+  /// readers: a column, then a row, keeping it about square.
+  (int, int) _stepped(int by) {
+    var rows = _pickedRows;
+    var columns = _pickedColumns;
+    if (by > 0) {
+      if (columns <= rows && columns < _columns) {
+        columns++;
+      } else if (rows < _rows) {
+        rows++;
+      } else if (columns < _columns) {
+        columns++;
+      }
+    } else {
+      if (rows >= columns && rows > 1) {
+        rows--;
+      } else if (columns > 1) {
+        columns--;
+      } else if (rows > 1) {
+        rows--;
+      }
+    }
+    return (rows, columns);
+  }
+
+  void _step(int by) {
+    final (rows, columns) = _stepped(by);
+    setState(() {
+      _pickedRows = rows;
+      _pickedColumns = columns;
+    });
+  }
+
   void _pointAt(Offset local) {
     final rows = (local.dy / (_square + _gap)).floor() + 1;
     final columns = (local.dx / (_square + _gap)).floor() + 1;
@@ -1679,55 +1724,74 @@ class _TableSizePickerState extends State<_TableSizePicker> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final strings = PureEditorStrings.of(context);
+    final bigger = _stepped(1);
+    final smaller = _stepped(-1);
+    final canGrow = bigger != (_pickedRows, _pickedColumns);
+    final canShrink = smaller != (_pickedRows, _pickedColumns);
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            PureEditorStrings.of(
-              context,
-            ).tableSize(_pickedRows, _pickedColumns),
-            style: Theme.of(context).textTheme.labelLarge,
+          ExcludeSemantics(
+            child: Text(
+              strings.tableSize(_pickedRows, _pickedColumns),
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
           ),
           const SizedBox(height: 8),
-          MouseRegion(
-            cursor: SystemMouseCursors.click,
-            onHover: (event) => _pointAt(event.localPosition),
-            child: GestureDetector(
-              onTapDown: (details) => _pointAt(details.localPosition),
-              onPanUpdate: (details) => _pointAt(details.localPosition),
-              onTapUp: (_) => widget.onPicked(_pickedRows, _pickedColumns),
-              onPanEnd: (_) => widget.onPicked(_pickedRows, _pickedColumns),
-              child: SizedBox(
-                key: const ValueKey('table-size-grid'),
-                width: _columns * (_square + _gap) - _gap,
-                height: _rows * (_square + _gap) - _gap,
-                child: Stack(
-                  children: [
-                    for (var r = 0; r < _rows; r++)
-                      for (var c = 0; c < _columns; c++)
-                        Positioned(
-                          left: c * (_square + _gap),
-                          top: r * (_square + _gap),
-                          width: _square,
-                          height: _square,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: r < _pickedRows && c < _pickedColumns
-                                  ? colors.primaryContainer
-                                  : colors.surface,
-                              border: Border.all(
+          Semantics(
+            label: strings.insertTable,
+            value: strings.tableSize(_pickedRows, _pickedColumns),
+            increasedValue: canGrow
+                ? strings.tableSize(bigger.$1, bigger.$2)
+                : null,
+            decreasedValue: canShrink
+                ? strings.tableSize(smaller.$1, smaller.$2)
+                : null,
+            onIncrease: canGrow ? () => _step(1) : null,
+            onDecrease: canShrink ? () => _step(-1) : null,
+            onTap: () => widget.onPicked(_pickedRows, _pickedColumns),
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              onHover: (event) => _pointAt(event.localPosition),
+              child: GestureDetector(
+                excludeFromSemantics: true,
+                onTapDown: (details) => _pointAt(details.localPosition),
+                onPanUpdate: (details) => _pointAt(details.localPosition),
+                onTapUp: (_) => widget.onPicked(_pickedRows, _pickedColumns),
+                onPanEnd: (_) => widget.onPicked(_pickedRows, _pickedColumns),
+                child: SizedBox(
+                  key: const ValueKey('table-size-grid'),
+                  width: _columns * (_square + _gap) - _gap,
+                  height: _rows * (_square + _gap) - _gap,
+                  child: Stack(
+                    children: [
+                      for (var r = 0; r < _rows; r++)
+                        for (var c = 0; c < _columns; c++)
+                          Positioned(
+                            left: c * (_square + _gap),
+                            top: r * (_square + _gap),
+                            width: _square,
+                            height: _square,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
                                 color: r < _pickedRows && c < _pickedColumns
-                                    ? colors.primary
-                                    : colors.outlineVariant,
+                                    ? colors.primaryContainer
+                                    : colors.surface,
+                                border: Border.all(
+                                  color: r < _pickedRows && c < _pickedColumns
+                                      ? colors.primary
+                                      : colors.outlineVariant,
+                                ),
+                                borderRadius: BorderRadius.circular(3),
                               ),
-                              borderRadius: BorderRadius.circular(3),
                             ),
                           ),
-                        ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

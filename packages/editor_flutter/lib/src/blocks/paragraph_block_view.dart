@@ -30,9 +30,13 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
     this.findMatches = const [],
     this.findMatchColor = const Color(0x80FFD54F),
     this.placeholder,
+    this.semantics,
   });
 
   final InlineText content;
+
+  /// What screen readers are told about the paragraph; null leaves it out.
+  final ParagraphSemantics? semantics;
 
   /// Base style for the paragraph; marks are applied on top via [styles].
   final TextStyle style;
@@ -74,21 +78,23 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
   @override
   RenderParagraphBlock createRenderObject(BuildContext context) =>
       RenderParagraphBlock(
-        span: styles.buildSpan(content, style),
-        textAlign: textAlign,
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
-        caretColor: caretColor,
-        selectionColor: selectionColor,
-        selection: selection,
-        selectsLineBreak: selectsLineBreak,
-        composing: composing,
-        caretOffset: caretOffset,
-        showCaret: showCaret,
-        findMatches: findMatches,
-        findMatchColor: findMatchColor,
-        placeholder: placeholder,
-      )..handleLinks = handleLinks;
+          span: styles.buildSpan(content, style),
+          textAlign: textAlign,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          caretColor: caretColor,
+          selectionColor: selectionColor,
+          selection: selection,
+          selectsLineBreak: selectsLineBreak,
+          composing: composing,
+          caretOffset: caretOffset,
+          showCaret: showCaret,
+          findMatches: findMatches,
+          findMatchColor: findMatchColor,
+          placeholder: placeholder,
+        )
+        ..handleLinks = handleLinks
+        ..semantics = semantics;
 
   @override
   void updateRenderObject(
@@ -110,8 +116,87 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
       ..findMatches = findMatches
       ..findMatchColor = findMatchColor
       ..placeholder = placeholder
-      ..handleLinks = handleLinks;
+      ..handleLinks = handleLinks
+      ..semantics = semantics;
   }
+}
+
+/// The editor's side of a paragraph's screen reader actions, for the
+/// paragraph [blockId].
+abstract interface class ParagraphSemanticsActions {
+  /// The screen reader activated the paragraph (a double tap): the editor
+  /// takes focus with the caret in it.
+  void activate(String blockId);
+  void setSelection(String blockId, TextSelection selection);
+  void moveCaret({
+    required bool forward,
+    required bool byWord,
+    required bool extend,
+  });
+  void copy();
+  void cut();
+  void paste();
+}
+
+/// What screen readers are told about one paragraph: its text (from the
+/// view), and the rest from here.
+@immutable
+class ParagraphSemantics {
+  const ParagraphSemantics({
+    required this.blockId,
+    required this.actions,
+    this.editable = true,
+    this.focused = false,
+    this.selection,
+    this.headingLevel = 0,
+    this.prefix,
+    this.hint,
+  });
+
+  final String blockId;
+  final ParagraphSemanticsActions actions;
+
+  /// An editable text (else read-only text).
+  final bool editable;
+
+  /// Whether the editor has focus and the caret is in this paragraph.
+  final bool focused;
+
+  /// The selection in this paragraph's text, while it has the caret.
+  final TextSelection? selection;
+
+  /// 1–6 for headings, 0 for other paragraphs.
+  final int headingLevel;
+
+  /// Read before the text: a list item's bullet or number.
+  final String? prefix;
+
+  /// Read after the text, as a hint: the placeholder of an empty editor.
+  final String? hint;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ParagraphSemantics &&
+      other.blockId == blockId &&
+      identical(other.actions, actions) &&
+      other.editable == editable &&
+      other.focused == focused &&
+      other.selection == selection &&
+      other.headingLevel == headingLevel &&
+      other.prefix == prefix &&
+      other.hint == hint;
+
+  @override
+  int get hashCode => Object.hash(
+    blockId,
+    actions,
+    editable,
+    focused,
+    selection,
+    headingLevel,
+    prefix,
+    hint,
+  );
 }
 
 /// Room a picture the text flows around takes beside a paragraph, in the
@@ -233,6 +318,80 @@ class RenderParagraphBlock extends RenderBox
         _painter.text = value;
         _textLength = value.toPlainText(includeSemanticsLabels: false).length;
         markNeedsLayout();
+    }
+    markNeedsSemanticsUpdate();
+  }
+
+  // --- Screen readers ---------------------------------------------------------
+
+  ParagraphSemantics? _semantics;
+  set semantics(ParagraphSemantics? value) {
+    if (value == _semantics) return;
+    _semantics = value;
+    markNeedsSemanticsUpdate();
+  }
+
+  @override
+  void describeSemanticsConfiguration(SemanticsConfiguration config) {
+    super.describeSemanticsConfiguration(config);
+    final semantics = _semantics;
+    if (semantics == null) return;
+    final text = span.toPlainText(includeSemanticsLabels: false);
+    final prefix = semantics.prefix;
+    config
+      ..isSemanticBoundary = true
+      ..textDirection = _painter.textDirection;
+    // In a browser a heading can't also be the text area being edited.
+    if (semantics.headingLevel > 0 &&
+        !(kIsWeb && semantics.editable && semantics.focused)) {
+      config
+        ..isHeader = true
+        ..headingLevel = semantics.headingLevel;
+    }
+    final hint = semantics.hint;
+    if (hint != null && text.isEmpty) config.hint = hint;
+    if (!semantics.editable) {
+      // Read-only: plain text, read with its bullet or number.
+      config.label = prefix == null ? text : '$prefix $text';
+      return;
+    }
+    final id = semantics.blockId;
+    final actions = semantics.actions;
+    config
+      ..isTextField = true
+      ..isMultiline = true
+      ..isReadOnly = false
+      ..isEnabled = true
+      ..isFocused = semantics.focused
+      ..onTap = (() => actions.activate(id))
+      // Browsers send this when their text area for the paragraph is
+      // focused.
+      ..onFocus = (() => actions.activate(id));
+    if (kIsWeb && !semantics.focused) {
+      // Browsers only get the text of the text area being edited: the
+      // others are named by their text.
+      config.label = prefix == null ? text : '$prefix $text';
+    } else {
+      config.value = text;
+      if (prefix != null) config.label = prefix;
+    }
+    if (!semantics.focused) return;
+    config.textSelection = semantics.selection;
+    config.onSetSelection = (selection) => actions.setSelection(id, selection);
+    config.onMoveCursorForwardByCharacter = (extend) =>
+        actions.moveCaret(forward: true, byWord: false, extend: extend);
+    config.onMoveCursorBackwardByCharacter = (extend) =>
+        actions.moveCaret(forward: false, byWord: false, extend: extend);
+    config.onMoveCursorForwardByWord = (extend) =>
+        actions.moveCaret(forward: true, byWord: true, extend: extend);
+    config.onMoveCursorBackwardByWord = (extend) =>
+        actions.moveCaret(forward: false, byWord: true, extend: extend);
+    config.onPaste = actions.paste;
+    final selection = semantics.selection;
+    if (selection != null && !selection.isCollapsed) {
+      config
+        ..onCopy = actions.copy
+        ..onCut = actions.cut;
     }
   }
 
