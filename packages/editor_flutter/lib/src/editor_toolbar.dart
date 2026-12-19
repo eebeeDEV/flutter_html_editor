@@ -370,13 +370,29 @@ class _EditorToolbarState extends State<EditorToolbar>
           _ToolbarButton(
             key: const ValueKey('toolbar-find'),
             icon: Icons.search,
-            tooltip: 'Find and replace (${_shortcut('F')})',
+            tooltip: controller.readOnly
+                ? 'Find (${_shortcut('F')})'
+                : 'Find and replace (${_shortcut('F')})',
             active: controller.find.isOpen,
             onPressed: () => controller.find.isOpen
                 ? controller.find.close()
                 : controller.find.open(),
           ),
         ];
+        if (controller.readOnly) {
+          // Read-only: everything that edits is greyed out and takes no
+          // clicks; Find stays.
+          for (var i = 0; i < children.length; i++) {
+            final child = children[i];
+            if (child is _Separator ||
+                child.key == const ValueKey('toolbar-find')) {
+              continue;
+            }
+            children[i] = IgnorePointer(
+              child: Opacity(opacity: 0.38, child: child),
+            );
+          }
+        }
         if (_collapsed) {
           return SingleChildScrollView(
             key: const ValueKey('toolbar-row'),

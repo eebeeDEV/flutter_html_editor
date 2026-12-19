@@ -246,6 +246,16 @@ class _EditorPageState extends State<EditorPage> {
           label: const Text('Load HTML'),
         ),
         IconButton(
+          key: const ValueKey('read-only-toggle'),
+          tooltip: _controller.readOnly
+              ? 'Read-only: tap to edit'
+              : 'Editable: tap for read-only',
+          icon: Icon(_controller.readOnly ? Icons.lock : Icons.lock_open),
+          isSelected: _controller.readOnly,
+          onPressed: () =>
+              setState(() => _controller.readOnly = !_controller.readOnly),
+        ),
+        IconButton(
           tooltip: _showHtml ? 'Hide HTML' : 'Show HTML',
           icon: Icon(_showHtml ? Icons.code_off : Icons.html),
           onPressed: () => setState(() => _showHtmlChoice = !_showHtml),
@@ -276,6 +286,7 @@ class _EditorPageState extends State<EditorPage> {
                     showLinkDialog(context, _controller, refocus: _focusNode),
                 onLinkTap: (href) => _openLink(context, href),
                 onImageRequested: _editImage,
+                placeholder: 'Start writing…',
                 backgroundColor: Theme.of(
                   context,
                 ).colorScheme.surfaceContainerLowest,

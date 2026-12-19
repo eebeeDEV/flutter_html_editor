@@ -8,7 +8,8 @@ import 'find_controller.dart';
 ///
 /// All commands live on [editor]; this class adds no editing logic.
 class EditorController extends ChangeNotifier {
-  EditorController({Document? document}) : editor = Editor(document: document) {
+  EditorController({Document? document, this._readOnly = false})
+    : editor = Editor(document: document) {
     editor.addListener(notifyListeners);
   }
 
@@ -20,10 +21,29 @@ class EditorController extends ChangeNotifier {
   }
 
   /// Parses (and sanitizes) [html]; see `parseHtml`.
-  factory EditorController.fromHtml(String html) =>
-      EditorController(document: parseHtml(html));
+  factory EditorController.fromHtml(String html, {bool readOnly = false}) =>
+      EditorController(document: parseHtml(html), readOnly: readOnly);
 
   final Editor editor;
+
+  /// Whether the user can change the document. Read-only, the editor
+  /// still shows it with its formatting; text can be selected, copied and
+  /// searched, and a plain click or tap opens a link (through
+  /// `EditorView.onLinkTap`). Typing, pasting, cutting, undo, formatting,
+  /// replace and resizing pictures or table columns are off, no caret is
+  /// drawn, and phones show no keyboard. An [EditorToolbar] greys out its
+  /// formatting buttons.
+  ///
+  /// It only guards the user's input: the app can still change the
+  /// document through [editor].
+  bool get readOnly => _readOnly;
+  bool _readOnly;
+  set readOnly(bool value) {
+    if (_readOnly == value) return;
+    _readOnly = value;
+    if (value) find.showReplace = false;
+    notifyListeners();
+  }
 
   /// Find and replace in this editor's document.
   late final FindController find = FindController(editor);

@@ -29,6 +29,7 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
     this.handleLinks = const [],
     this.findMatches = const [],
     this.findMatchColor = const Color(0x80FFD54F),
+    this.placeholder,
   });
 
   final InlineText content;
@@ -67,6 +68,9 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
   final List<TextRange> findMatches;
   final Color findMatchColor;
 
+  /// Hint drawn while the block is empty (see `EditorView.placeholder`).
+  final TextSpan? placeholder;
+
   @override
   RenderParagraphBlock createRenderObject(BuildContext context) =>
       RenderParagraphBlock(
@@ -83,6 +87,7 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
         showCaret: showCaret,
         findMatches: findMatches,
         findMatchColor: findMatchColor,
+        placeholder: placeholder,
       )..handleLinks = handleLinks;
 
   @override
@@ -104,6 +109,7 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
       ..showCaret = showCaret
       ..findMatches = findMatches
       ..findMatchColor = findMatchColor
+      ..placeholder = placeholder
       ..handleLinks = handleLinks;
   }
 }
@@ -124,13 +130,16 @@ class RenderParagraphBlock extends RenderBox
     this._showCaret = false,
     this._findMatches = const [],
     this._findMatchColor = const Color(0x80FFD54F),
+    TextSpan? placeholder,
   }) : _textLength = span.toPlainText(includeSemanticsLabels: false).length,
        _painter = TextPainter(
          text: span,
          textAlign: textAlign,
          textDirection: textDirection,
          textScaler: textScaler,
-       );
+       ) {
+    this.placeholder = placeholder;
+  }
 
   final TextPainter _painter;
   static const double caretWidth = 2;
@@ -300,8 +309,49 @@ class RenderParagraphBlock extends RenderBox
 
   Size _layoutText(BoxConstraints constraints) {
     _layoutPainter(constraints.maxWidth);
-    final height = math.max(_painter.height, _painter.preferredLineHeight);
+    var height = math.max(_painter.height, _painter.preferredLineHeight);
+    final hint = _shownPlaceholder;
+    if (hint != null) {
+      final width = constraints.maxWidth;
+      hint.layout(minWidth: width.isFinite ? width : 0, maxWidth: width);
+      // A long hint wraps, and the block grows to show it.
+      height = math.max(height, hint.height);
+    }
     return constraints.constrain(Size(constraints.maxWidth, height));
+  }
+
+  // --- Placeholder -------------------------------------------------------------
+
+  TextPainter? _placeholderPainter;
+
+  set placeholder(TextSpan? value) {
+    final painter = _placeholderPainter;
+    if (value == null) {
+      if (painter == null) return;
+      painter.dispose();
+      _placeholderPainter = null;
+      markNeedsLayout();
+      return;
+    }
+    if (painter != null && painter.text == value) return;
+    (_placeholderPainter ??= TextPainter())
+      ..text = value
+      ..textAlign = _painter.textAlign
+      ..textDirection = _painter.textDirection
+      ..textScaler = _painter.textScaler;
+    markNeedsLayout();
+  }
+
+  /// The placeholder's painter while it is shown: only in an empty block.
+  TextPainter? get _shownPlaceholder {
+    final painter = _placeholderPainter;
+    if (painter == null || _textLength != 0) return null;
+    // Follow the block's alignment and scaling.
+    painter
+      ..textAlign = _painter.textAlign
+      ..textDirection = _painter.textDirection
+      ..textScaler = _painter.textScaler;
+    return painter;
   }
 
   @override
@@ -338,6 +388,7 @@ class RenderParagraphBlock extends RenderBox
   void systemFontsDidChange() {
     super.systemFontsDidChange();
     _painter.markNeedsLayout();
+    _placeholderPainter?.markNeedsLayout();
   }
 
   void _layoutPainter(double width) =>
@@ -402,6 +453,7 @@ class RenderParagraphBlock extends RenderBox
     }
 
     _painter.paint(canvas, offset);
+    _shownPlaceholder?.paint(canvas, offset);
 
     final composing = _composing;
     if (composing != null && !composing.isCollapsed) {
@@ -428,6 +480,7 @@ class RenderParagraphBlock extends RenderBox
   @override
   void dispose() {
     _painter.dispose();
+    _placeholderPainter?.dispose();
     super.dispose();
   }
 }

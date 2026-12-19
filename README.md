@@ -130,6 +130,15 @@ to it.
     Escape closes it. In the core: `findText`, `Editor.replaceMatch` and
     `Editor.replaceAllMatches`; in Flutter: `controller.find`
     (`FindController`) and `FindBar`.
+14. ✅ Read-only and placeholder: `controller.readOnly` (or
+    `EditorController(readOnly: true)`) keeps the document from being
+    changed by the user: no typing, paste, cut, undo, formatting, replace,
+    or resizing of pictures and table columns, no caret and no phone
+    keyboard. Selecting, copying, arrow keys and Find still work, a plain
+    click or tap opens a link, and the toolbar greys out everything but
+    Find. The app can still change the document through `editor`.
+    `EditorView(placeholder: 'Write…')` shows a grey hint while the
+    document is empty (`placeholderStyle` to restyle it).
 
 ## Known gaps
 
