@@ -17,6 +17,11 @@ example/            demo app
 
 It is a Dart pub workspace: run `flutter pub get` once at the root.
 
+How to use it, one small example per feature:
+[editor_flutter](packages/editor_flutter/README.md) (the widget) and
+[editor_core](packages/editor_core/README.md) (pure Dart: converting and
+cleaning HTML and Markdown, building documents).
+
 ## Commands
 
 ```bash
@@ -25,6 +30,7 @@ cd packages/editor_flutter && flutter test      # widget tests
 cd packages/editor_core && dart run tool/benchmark.dart  # long-document timings
 flutter analyze                                 # whole workspace
 cd example && flutter run -d macos              # or windows, linux, chrome, ...
+cd example && dart run tool/check_readme_snippets.dart  # README examples compile
 ```
 
 ## Design in one paragraph
