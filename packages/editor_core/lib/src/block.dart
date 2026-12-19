@@ -226,7 +226,9 @@ final class TableBlockCell {
     required List<Block> blocks,
     this.rowSpan = 1,
     this.columnSpan = 1,
-  }) : blocks = List.unmodifiable(blocks) {
+    int? background,
+  }) : blocks = List.unmodifiable(blocks),
+       background = background == null ? null : background & 0xFFFFFF {
     if (rowSpan < 1 || columnSpan < 1) {
       throw ArgumentError('Cell "$id" spans must be at least 1.');
     }
@@ -264,6 +266,9 @@ final class TableBlockCell {
   final int rowSpan;
   final int columnSpan;
 
+  /// Its background colour as 0xRRGGBB, or null for none.
+  final int? background;
+
   /// Whether it covers more than its own place.
   bool get isMerged => rowSpan > 1 || columnSpan > 1;
 
@@ -285,16 +290,21 @@ final class TableBlockCell {
       blocks.first is ParagraphBlock &&
       (blocks.first as ParagraphBlock).content.isEmpty;
 
+  /// A copy with the given parts replaced; [clearBackground] removes the
+  /// background colour.
   TableBlockCell copyWith({
     String? id,
     List<Block>? blocks,
     int? rowSpan,
     int? columnSpan,
+    int? background,
+    bool clearBackground = false,
   }) => TableBlockCell(
     id: id ?? this.id,
     blocks: blocks ?? this.blocks,
     rowSpan: rowSpan ?? this.rowSpan,
     columnSpan: columnSpan ?? this.columnSpan,
+    background: clearBackground ? null : (background ?? this.background),
   );
 
   @override
@@ -303,6 +313,7 @@ final class TableBlockCell {
         other.id != id ||
         other.rowSpan != rowSpan ||
         other.columnSpan != columnSpan ||
+        other.background != background ||
         other.blocks.length != blocks.length) {
       return false;
     }
@@ -314,11 +325,12 @@ final class TableBlockCell {
 
   @override
   int get hashCode =>
-      Object.hash(id, rowSpan, columnSpan, Object.hashAll(blocks));
+      Object.hash(id, rowSpan, columnSpan, background, Object.hashAll(blocks));
 
   @override
   String toString() =>
-      'TableBlockCell($id${isMerged ? ', ${rowSpan}x$columnSpan' : ''}, '
+      'TableBlockCell($id${isMerged ? ', ${rowSpan}x$columnSpan' : ''}'
+      '${background == null ? '' : ', #${background!.toRadixString(16).padLeft(6, '0')}'}, '
       '$blocks)';
 }
 

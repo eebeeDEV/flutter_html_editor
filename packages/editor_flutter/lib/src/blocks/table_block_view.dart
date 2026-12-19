@@ -203,15 +203,12 @@ class _TableBlockViewState extends State<TableBlockView> {
                 column: c,
                 rowSpan: table.cellAt(r, c).rowSpan,
                 columnSpan: table.cellAt(r, c).columnSpan,
-                child: ColoredBox(
-                  key: widget.cellKey?.call(table.cellAt(r, c)),
-                  color: selected != null && selected.contains(r, c)
-                      ? tint
-                      : const Color(0x00000000),
-                  child: Padding(
-                    padding: styles.tableCellPadding,
-                    child: widget.cellBuilder(table.cellAt(r, c), r, c),
-                  ),
+                child: _cellBox(
+                  table.cellAt(r, c),
+                  r,
+                  c,
+                  tinted: selected != null && selected.contains(r, c),
+                  tint: tint,
                 ),
               ),
       ],
@@ -259,6 +256,29 @@ class _TableBlockViewState extends State<TableBlockView> {
             ),
       ],
     );
+  }
+
+  /// One cell: its own colour, the selection tint over it, and its
+  /// blocks inside the cell padding.
+  Widget _cellBox(
+    TableBlockCell cell,
+    int row,
+    int column, {
+    required bool tinted,
+    required Color tint,
+  }) {
+    final content = ColoredBox(
+      key: widget.cellKey?.call(cell),
+      color: tinted ? tint : const Color(0x00000000),
+      child: Padding(
+        padding: widget.styles.tableCellPadding,
+        child: widget.cellBuilder(cell, row, column),
+      ),
+    );
+    final background = cell.background;
+    return background == null
+        ? content
+        : ColoredBox(color: Color(0xFF000000 | background), child: content);
   }
 
   static const _handleWidth = 8.0;

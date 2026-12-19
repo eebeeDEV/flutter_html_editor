@@ -98,6 +98,13 @@ to it.
    merged cells, and copying cells keeps them. HTML `rowspan` and
    `colspan` in and out, placed the way browsers do. The table is drawn
    by its own grid render object, since Flutter's `Table` has no spans.
+10. ✅ Cell colours: `TableBlockCell.background` (0xRRGGBB), set for the
+    caret's cell or the selected cells from the table menu's Cell colour
+    swatches (`Editor.setCellBackground`, `EditorToolbar.cellColors`).
+    Kept when cells are emptied, merged (the first cell's colour), split
+    (the freed cells share it) and copied. HTML: `background-color` on
+    `<td>`/`<th>`; in, also `bgcolor`, the `background` shorthand, class
+    rules and a row's colour for its cells; white counts as none.
 
 ## Known gaps
 
@@ -124,7 +131,7 @@ to it.
 - Up/down and hit-testing only see paragraphs currently laid out by the list.
 - Code blocks are always left-aligned. Colours are plain RGB: no
   transparency, and the default text colour follows the editor's style.
-- Tables: no cell colours or other cell styling; no tables inside tables;
+- Tables: no cell borders, padding or vertical alignment settings; no tables inside tables;
   tables are written as plain HTML without borders. Column widths are
   pixels: percentage widths in loaded HTML only count when the table has
   a pixel width. Lists inside quotes are

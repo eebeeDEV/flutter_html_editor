@@ -232,7 +232,11 @@ void _writeTable(StringBuffer out, TableBlock table) {
       final spans =
           '${cell.rowSpan > 1 ? ' rowspan="${cell.rowSpan}"' : ''}'
           '${cell.columnSpan > 1 ? ' colspan="${cell.columnSpan}"' : ''}';
-      out.write('<$tag$spans>${_cellHtml(cell)}</$tag>');
+      final background = cell.background;
+      final style = background == null
+          ? ''
+          : ' style="background-color: ${formatCssColor(background)}"';
+      out.write('<$tag$spans$style>${_cellHtml(cell)}</$tag>');
     }
     out.write('</tr>\n');
   }

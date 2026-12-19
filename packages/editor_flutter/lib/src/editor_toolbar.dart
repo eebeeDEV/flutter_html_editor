@@ -26,6 +26,7 @@ class EditorToolbar extends StatefulWidget {
     this.fontSizes = defaultFontSizes,
     this.textColors = defaultTextColors,
     this.highlightColors = defaultHighlightColors,
+    this.cellColors = defaultCellColors,
     this.backgroundColor,
     this.padding = EdgeInsets.zero,
     this.onImageRequested,
@@ -69,6 +70,14 @@ class EditorToolbar extends StatefulWidget {
     Color(0xFFC5E1A5), Color(0xFFE0E0E0),
   ];
 
+  /// Colours offered for table cells: light, so text stays readable.
+  static const defaultCellColors = <Color>[
+    Color(0xFFF1F3F4), Color(0xFFE0E0E0), Color(0xFFFFCDD2), //
+    Color(0xFFFFE0B2), Color(0xFFFFF9C4), Color(0xFFC8E6C9),
+    Color(0xFFB2EBF2), Color(0xFFBBDEFB), Color(0xFFD1C4E9),
+    Color(0xFFF8BBD0), Color(0xFFD7CCC8), Color(0xFFCFD8DC),
+  ];
+
   final EditorController controller;
 
   /// Font family names for the font picker; empty hides it. Defaults to
@@ -84,6 +93,10 @@ class EditorToolbar extends StatefulWidget {
 
   /// Swatches in the highlight picker; empty hides it.
   final List<Color> highlightColors;
+
+  /// Swatches for a table cell's background, in the table menu; empty
+  /// hides that item.
+  final List<Color> cellColors;
 
   /// Focused again after the link dialog closes.
   final FocusNode? editorFocusNode;
@@ -344,7 +357,11 @@ class _EditorToolbarState extends State<EditorToolbar>
                   refocus: editorFocusNode,
                 ),
           ),
-          _TableMenu(controller: controller, editorFocusNode: editorFocusNode),
+          _TableMenu(
+            controller: controller,
+            editorFocusNode: editorFocusNode,
+            cellColors: widget.cellColors,
+          ),
           _ToolbarButton(
             icon: Icons.format_clear,
             tooltip: 'Clear formatting (${_shortcut(r'\')})',
@@ -723,20 +740,10 @@ class _ColorMenuState extends State<_ColorMenu> {
                 onPressed: () => _pick(null),
               ),
               const SizedBox(height: 4),
-              SizedBox(
-                width: 8 * 30,
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final color in widget.colors)
-                      _Swatch(
-                        color: color,
-                        selected: color.toARGB32() & 0xFFFFFF == current,
-                        onTap: () => _pick(color),
-                      ),
-                  ],
-                ),
+              _SwatchGrid(
+                colors: widget.colors,
+                current: current,
+                onPick: _pick,
               ),
             ],
           ),
@@ -756,6 +763,38 @@ class _ColorMenuState extends State<_ColorMenu> {
       ),
     );
   }
+}
+
+/// Colour swatches in rows of eight, the [current] one marked.
+class _SwatchGrid extends StatelessWidget {
+  const _SwatchGrid({
+    required this.colors,
+    required this.current,
+    required this.onPick,
+  });
+
+  final List<Color> colors;
+
+  /// 0xRRGGBB, or null.
+  final int? current;
+  final ValueChanged<Color> onPick;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 8 * 30,
+    child: Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final color in colors)
+          _Swatch(
+            color: color,
+            selected: color.toARGB32() & 0xFFFFFF == current,
+            onTap: () => onPick(color),
+          ),
+      ],
+    ),
+  );
 }
 
 class _Swatch extends StatelessWidget {
@@ -906,10 +945,15 @@ class _AlignmentMenu extends StatelessWidget {
 /// The table button: a grid to pick the size of a new table, or, with the
 /// caret in a table, rows, columns, header row and delete.
 class _TableMenu extends StatefulWidget {
-  const _TableMenu({required this.controller, this.editorFocusNode});
+  const _TableMenu({
+    required this.controller,
+    this.editorFocusNode,
+    this.cellColors = const [],
+  });
 
   final EditorController controller;
   final FocusNode? editorFocusNode;
+  final List<Color> cellColors;
 
   @override
   State<_TableMenu> createState() => _TableMenuState();
@@ -921,6 +965,40 @@ class _TableMenuState extends State<_TableMenu> {
   void _run(void Function() action) {
     action();
     widget.editorFocusNode?.requestFocus();
+  }
+
+  Widget _cellColors(Editor editor) {
+    final current = editor.cellBackground;
+    void pick(Color? color) {
+      _menu.close();
+      _run(
+        () => editor.setCellBackground(
+          color == null ? null : color.toARGB32() & 0xFFFFFF,
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextButton.icon(
+            key: const ValueKey('cell-color-none'),
+            icon: const Icon(Icons.block, size: 18),
+            label: const Text('No colour'),
+            onPressed: () => pick(null),
+          ),
+          const SizedBox(height: 4),
+          _SwatchGrid(
+            colors: widget.cellColors,
+            current: current,
+            onPick: pick,
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -1017,6 +1095,14 @@ class _TableMenuState extends State<_TableMenu> {
                 enabled: editor.canSplitCells,
                 key: const ValueKey('table-split'),
               ),
+              if (widget.cellColors.isNotEmpty)
+                SubmenuButton(
+                  key: const ValueKey('table-cell-color'),
+                  leadingIcon: const Icon(Icons.format_color_fill, size: 20),
+                  // No submenu (so the item is disabled) outside a cell.
+                  menuChildren: inCell ? [_cellColors(editor)] : const [],
+                  child: const Text('Cell colour'),
+                ),
               const Divider(height: 8),
               CheckboxMenuButton(
                 value: table.headerRow,

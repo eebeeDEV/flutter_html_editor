@@ -337,6 +337,10 @@ class _TableBuild {
   bool cellIsHeader = false;
   int cellColspan = 1;
   int cellRowspan = 1;
+  int? cellBackground;
+
+  /// The open row's background, for its cells that have none of their own.
+  int? rowBackground;
 
   /// How many containers (lists, quotes, ...) were open when the cell
   /// started: those outside the table don't format the cell's text.
@@ -654,6 +658,17 @@ class _DocumentBuilder {
     );
   }
 
+  /// A table cell's or row's background colour: from its style (or class
+  /// rules), else its `bgcolor`. White counts as none, as on the page.
+  int? _background(String tag, Map<String, String> attributes) {
+    final style = _styleMap(_style(tag, attributes));
+    final css = style['background-color'] ?? style['background'];
+    final color =
+        (css == null ? null : _firstColor(css)) ??
+        parseCssColor(attributes['bgcolor'] ?? '');
+    return color == 0xFFFFFF ? null : color;
+  }
+
   /// The first colour in a CSS value such as the `background` shorthand.
   static int? _firstColor(String value) {
     final whole = parseCssColor(value);
@@ -894,6 +909,7 @@ class _DocumentBuilder {
         table.inHead = false;
       case 'tr':
         _closeRow();
+        table.rowBackground = _background(name, tag.attributes);
       case 'td' || 'th':
         _closeCell();
         _breakBlock(); // Text outside cells goes before the table.
@@ -905,6 +921,8 @@ class _DocumentBuilder {
         table.cellBlocks = [];
         table.cellContainerBase = _containers.length;
         table.cellIsHeader = name == 'th';
+        table.cellBackground =
+            _background(name, tag.attributes) ?? table.rowBackground;
         final span = int.tryParse(tag.attributes['colspan']?.trim() ?? '');
         table.cellColspan = (span ?? 1).clamp(1, _maxTableColumns);
         // rowspan="0" means to the end of the table.
@@ -955,9 +973,10 @@ class _DocumentBuilder {
     table.cellBlocks = null;
     final row = table.row ??= [];
     row.add((
-      blocks.isEmpty
-          ? _emptyCell()
-          : TableBlockCell(id: _newId(), blocks: blocks),
+      (blocks.isEmpty
+              ? _emptyCell()
+              : TableBlockCell(id: _newId(), blocks: blocks))
+          .copyWith(background: table.cellBackground),
       table.cellRowspan,
       table.cellColspan,
     ));
@@ -974,6 +993,7 @@ class _DocumentBuilder {
     }
     table.row = null;
     table.rowAllHeaders = true;
+    table.rowBackground = null;
   }
 
   void _finishTable() {

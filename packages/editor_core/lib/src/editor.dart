@@ -340,6 +340,7 @@ class Editor {
                 blocks: [for (final b in cell.blocks) _withNewIds(b)],
                 rowSpan: cell.rowSpan,
                 columnSpan: cell.columnSpan,
+                background: cell.background,
               ),
           ],
       ],
@@ -532,10 +533,18 @@ class Editor {
     );
   }
 
-  /// Splits the caret's merged cell (or every merged cell in the selected
-  /// ones) back into single cells. Its content stays in the top-left one;
-  /// the others are empty. One undo step; the selection stays.
-  void splitCells() {
+  /// The background colour (0xRRGGBB) of the caret's cell, or of all the
+  /// selected cells when they share one; null for none, or when they
+  /// differ, or outside a table.
+  int? get cellBackground {
+    final cells = _activeCells?.cells.map((cell) => cell.background).toSet();
+    return cells != null && cells.length == 1 ? cells.single : null;
+  }
+
+  /// Gives the caret's cell, or every selected cell, the background colour
+  /// [rgb] (0xRRGGBB), or with null removes it. One undo step; the
+  /// selection stays. Does nothing outside a table.
+  void setCellBackground(int? rgb) {
     final range = _activeCells;
     if (range == null) return;
     final table = range.table;
@@ -544,10 +553,43 @@ class Editor {
         for (var r = 0; r < table.rowCount; r++)
           [
             for (var c = 0; c < table.columnCount; c++)
-              range.contains(r, c) && table.cellAt(r, c).isMerged
-                  ? table.cellAt(r, c).copyWith(rowSpan: 1, columnSpan: 1)
+              range.contains(r, c) && !table.isCovered(r, c)
+                  ? table
+                        .cellAt(r, c)
+                        .copyWith(background: rgb, clearBackground: rgb == null)
                   : table.cellAt(r, c),
           ],
+      ],
+    );
+    if (after == table) return;
+    _replaceTable(table, after, _selection);
+  }
+
+  /// Splits the caret's merged cell (or every merged cell in the selected
+  /// ones) back into single cells. Its content stays in the top-left one;
+  /// the others are empty. One undo step; the selection stays.
+  void splitCells() {
+    final range = _activeCells;
+    if (range == null) return;
+    final table = range.table;
+    TableBlockCell split(int r, int c) {
+      final cell = table.cellAt(r, c);
+      if (!range.contains(r, c)) return cell;
+      if (cell.isMerged) return cell.copyWith(rowSpan: 1, columnSpan: 1);
+      // A freed cell takes the merged cell's colour.
+      final owner = table.cellShownAt(r, c);
+      return table.isCovered(r, c) && owner.isMerged
+          ? cell.copyWith(
+              background: owner.background,
+              clearBackground: owner.background == null,
+            )
+          : cell;
+    }
+
+    final after = table.copyWith(
+      rows: [
+        for (var r = 0; r < table.rowCount; r++)
+          [for (var c = 0; c < table.columnCount; c++) split(r, c)],
       ],
     );
     if (after == table) return;
@@ -1747,8 +1789,8 @@ class _TransactionBuilder {
     final table = cells.table;
     TableBlockCell emptied(TableBlockCell cell) {
       final first = cell.blocks.first;
-      return TableBlockCell(
-        id: cell.id,
+      // Spans and colour stay; only the content goes.
+      return cell.copyWith(
         blocks: [
           ParagraphBlock(
             id: first is ParagraphBlock ? first.id : _editor._newBlockId(),
