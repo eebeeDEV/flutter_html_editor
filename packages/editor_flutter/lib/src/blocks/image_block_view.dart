@@ -364,10 +364,16 @@ class _ImageBar extends StatelessWidget {
                       'Wrap text, picture right',
                     ),
                   ])
+                // The wrap button that is on turns wrapping off again,
+                // leaving the picture at its side.
                 button(
                   icon,
-                  label,
-                  onAlign == null ? null : () => onAlign!(value),
+                  value.isFloat && value == align
+                      ? 'Stop wrapping text'
+                      : label,
+                  onAlign == null
+                      ? null
+                      : () => onAlign!(value == align ? value.side : value),
                   active: value == align,
                 ),
               if (onCaption != null || onEdit != null) const SizedBox(width: 4),
