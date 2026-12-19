@@ -463,9 +463,9 @@ class Editor {
   }
 
   static BlockAlignment _captionAlignment(ImageAlign align) => switch (align) {
-    ImageAlign.left => BlockAlignment.left,
+    ImageAlign.left || ImageAlign.floatLeft => BlockAlignment.left,
     ImageAlign.center => BlockAlignment.center,
-    ImageAlign.right => BlockAlignment.right,
+    ImageAlign.right || ImageAlign.floatRight => BlockAlignment.right,
   };
 
   /// Puts the caret in the caption of image [imageId], adding an empty one

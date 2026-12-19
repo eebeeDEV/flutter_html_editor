@@ -58,8 +58,15 @@ void _writeBlocks(StringBuffer out, List<Block> blocks) {
         closeLists(0);
         final next = i + 1 < blocks.length ? blocks[i + 1] : null;
         if (next is ParagraphBlock && next.type == BlockType.caption) {
-          // Written with its caption, below.
-          out.write('<figure>${_imageHtml(block)}');
+          // Written with its caption, below. A picture the text flows
+          // around floats with its caption: the figure floats.
+          final float = block.align.isFloat;
+          final width = block.width;
+          final figureStyle = float
+              ? ' style="${_floatStyle(block.align)}'
+                    '${width == null ? '' : '; width: ${formatCssPx(width)}'}"'
+              : '';
+          out.write('<figure$figureStyle>${_imageHtml(block, inFloat: float)}');
         } else {
           out.write('${_imageHtml(block)}\n');
         }
@@ -366,13 +373,23 @@ String _cellHtml(TableBlockCell cell) {
 
 /// `<img>` shown as a block, aligned with auto margins (what browsers and
 /// most editors understand), with its width in pixels when set.
-String _imageHtml(ImageBlock image) {
-  final style = switch (image.align) {
-    ImageAlign.left => 'display: block',
-    ImageAlign.center =>
-      'display: block; margin-left: auto; margin-right: auto',
-    ImageAlign.right => 'display: block; margin-left: auto',
-  };
+/// `float` and the margins keeping text off a picture's free sides.
+String _floatStyle(ImageAlign align) => align == ImageAlign.floatLeft
+    ? 'float: left; margin: 0 16px 8px 0'
+    : 'float: right; margin: 0 0 8px 16px';
+
+/// An `<img>`; [inFloat] for one in a floating figure, which places it.
+String _imageHtml(ImageBlock image, {bool inFloat = false}) {
+  final style = inFloat
+      ? 'display: block'
+      : switch (image.align) {
+          ImageAlign.left => 'display: block',
+          ImageAlign.center =>
+            'display: block; margin-left: auto; margin-right: auto',
+          ImageAlign.right => 'display: block; margin-left: auto',
+          ImageAlign.floatLeft ||
+          ImageAlign.floatRight => _floatStyle(image.align),
+        };
   final width = image.width;
   return '<img src="${escapeHtmlAttribute(image.src)}" '
       'alt="${escapeHtmlAttribute(image.alt)}"'

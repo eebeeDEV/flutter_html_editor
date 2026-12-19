@@ -114,6 +114,31 @@ class ParagraphBlockView extends LeafRenderObjectWidget {
   }
 }
 
+/// Room a picture the text flows around takes beside a paragraph, in the
+/// paragraph's coordinates: lines starting above [height] leave [left]
+/// and [right] free.
+@immutable
+class FloatExclusion {
+  const FloatExclusion({required this.height, this.left = 0, this.right = 0});
+
+  final double height;
+  final double left;
+  final double right;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FloatExclusion &&
+      other.height == height &&
+      other.left == left &&
+      other.right == right;
+
+  @override
+  int get hashCode => Object.hash(height, left, right);
+
+  @override
+  String toString() => 'FloatExclusion($height, $left, $right)';
+}
+
 class RenderParagraphBlock extends RenderBox
     with EditorBlockBox, RelayoutWhenSystemFontsChangeMixin {
   RenderParagraphBlock({
@@ -141,8 +166,54 @@ class RenderParagraphBlock extends RenderBox
     this.placeholder = placeholder;
   }
 
+  /// The whole text, laid out in the room beside a picture when there is
+  /// one ([exclusion]); only its lines above [_splitY] are drawn then.
   final TextPainter _painter;
+
+  /// The text from [_split] on, at full width below the picture; empty
+  /// when all of it fits beside the picture (or there is none).
+  final TextPainter _below = TextPainter();
   static const double caretWidth = 2;
+
+  /// Lines narrower than this beside a picture aren't worth it: the text
+  /// starts below the picture instead.
+  static const double minFlowWidth = 48;
+
+  /// The first offset drawn by [_below], or the text length.
+  int _split = 0;
+
+  /// Where [_below]'s text starts.
+  double _splitY = 0;
+
+  /// Where [_painter]'s text starts: right of a picture on the left.
+  double _shiftX = 0;
+
+  bool get _hasBelow => _split < _textLength;
+  bool _isBelow(int offset) => _hasBelow && offset >= _split;
+  Offset get _belowOrigin => Offset(0, _splitY);
+  Offset get _aboveOrigin => Offset(_shiftX, 0);
+
+  FloatExclusion? _exclusion;
+
+  /// Set by a floating picture's group (see `FloatGroup`) as it lays this
+  /// paragraph out next to the picture.
+  FloatExclusion? get exclusion => _exclusion;
+  set exclusion(FloatExclusion? value) {
+    if (value == _exclusion) return;
+    _exclusion = value;
+    markNeedsLayout();
+  }
+
+  // Moved under another parent (its block left or joined a picture's
+  // group): that parent says where pictures are.
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    if (_exclusion != null) {
+      _exclusion = null;
+      markNeedsLayout();
+    }
+  }
 
   // --- Properties that change layout -----------------------------------------
 
@@ -231,8 +302,41 @@ class RenderParagraphBlock extends RenderBox
 
   /// Text offset closest to [localPosition].
   @override
-  int offsetAt(Offset localPosition) =>
-      _painter.getPositionForOffset(localPosition).offset;
+  int offsetAt(Offset localPosition) {
+    if (_hasBelow && localPosition.dy >= _splitY) {
+      return _split +
+          _below.getPositionForOffset(localPosition - _belowOrigin).offset;
+    }
+    final offset = _painter
+        .getPositionForOffset(localPosition - _aboveOrigin)
+        .offset;
+    return _hasBelow ? math.min(offset, _split) : offset;
+  }
+
+  /// The rectangles covering offsets [start] to [end], in this box's
+  /// coordinates, from whichever painter draws them.
+  List<Rect> _boxes(int start, int end) {
+    final rects = <Rect>[];
+    final aboveEnd = _hasBelow ? math.min(end, _split) : end;
+    if (start < aboveEnd) {
+      for (final box in _painter.getBoxesForSelection(
+        TextSelection(baseOffset: start, extentOffset: aboveEnd),
+      )) {
+        rects.add(box.toRect().shift(_aboveOrigin));
+      }
+    }
+    if (_hasBelow && end > _split) {
+      for (final box in _below.getBoxesForSelection(
+        TextSelection(
+          baseOffset: math.max(start, _split) - _split,
+          extentOffset: end - _split,
+        ),
+      )) {
+        rects.add(box.toRect().shift(_belowOrigin));
+      }
+    }
+    return rects;
+  }
 
   /// Index of the character drawn under [localPosition], or null when the
   /// point is not on any character (past the end of a line, in padding).
@@ -241,7 +345,16 @@ class RenderParagraphBlock extends RenderBox
   @override
   int? characterAt(Offset localPosition) {
     if (_textLength == 0) return null;
-    final position = _painter.getPositionForOffset(localPosition);
+    final below = _hasBelow && localPosition.dy >= _splitY;
+    final position = below
+        ? TextPosition(
+            offset:
+                _split +
+                _below
+                    .getPositionForOffset(localPosition - _belowOrigin)
+                    .offset,
+          )
+        : _painter.getPositionForOffset(localPosition - _aboveOrigin);
     final candidates = [
       if (position.affinity == TextAffinity.upstream) position.offset - 1,
       position.offset,
@@ -251,16 +364,10 @@ class RenderParagraphBlock extends RenderBox
       if (index < 0 || index >= _textLength) continue;
       // Include a surrogate pair's second half so emoji have a box.
       final end = (index + 2).clamp(0, _textLength);
-      final boxes = _painter.getBoxesForSelection(
-        TextSelection(baseOffset: index, extentOffset: index + 1),
-      );
-      final pairBoxes = boxes.isEmpty
-          ? _painter.getBoxesForSelection(
-              TextSelection(baseOffset: index, extentOffset: end),
-            )
-          : boxes;
+      final boxes = _boxes(index, index + 1);
+      final pairBoxes = boxes.isEmpty ? _boxes(index, end) : boxes;
       for (final box in pairBoxes) {
-        if (box.toRect().inflate(1).contains(localPosition)) return index;
+        if (box.inflate(1).contains(localPosition)) return index;
       }
     }
     return null;
@@ -278,9 +385,13 @@ class RenderParagraphBlock extends RenderBox
   @override
   TextRange lineAt(int offset) {
     if (_textLength == 0) return const TextRange.collapsed(0);
-    final line = _painter.getLineBoundary(
-      TextPosition(offset: offset.clamp(0, _textLength)),
-    );
+    final clamped = offset.clamp(0, _textLength);
+    var line = _isBelow(clamped)
+        ? _below.getLineBoundary(TextPosition(offset: clamped - _split))
+        : _painter.getLineBoundary(TextPosition(offset: clamped));
+    if (_isBelow(clamped)) {
+      line = TextRange(start: line.start + _split, end: line.end + _split);
+    }
     var end = line.end;
     // A line that wraps ends where the next one starts; the caret there
     // would show on the next line, so stop before the space it wraps at.
@@ -294,11 +405,18 @@ class RenderParagraphBlock extends RenderBox
   /// Caret rectangle for [offset], in this box's coordinates.
   @override
   Rect caretRect(int offset) {
-    final position = TextPosition(offset: offset.clamp(0, _textLength));
-    final topLeft = _painter.getOffsetForCaret(position, Rect.zero);
-    final height = _painter.getFullHeightForCaret(position, Rect.zero);
+    final clamped = offset.clamp(0, _textLength);
+    final below = _isBelow(clamped);
+    final painter = below ? _below : _painter;
+    final origin = below ? _belowOrigin : _aboveOrigin;
+    final position = TextPosition(offset: below ? clamped - _split : clamped);
+    final topLeft = painter.getOffsetForCaret(position, Rect.zero) + origin;
+    final height = painter.getFullHeightForCaret(position, Rect.zero);
+    final right = below || _exclusion == null
+        ? size.width
+        : size.width - _exclusion!.right;
     return Rect.fromLTWH(
-      math.min(topLeft.dx, math.max(0, size.width - caretWidth)),
+      math.min(topLeft.dx, math.max(0, right - caretWidth)),
       topLeft.dy,
       caretWidth,
       height > 0 ? height : _painter.preferredLineHeight,
@@ -308,11 +426,53 @@ class RenderParagraphBlock extends RenderBox
   // --- Layout ----------------------------------------------------------------
 
   Size _layoutText(BoxConstraints constraints) {
-    _layoutPainter(constraints.maxWidth);
-    var height = math.max(_painter.height, _painter.preferredLineHeight);
+    final width = constraints.maxWidth;
+    _split = _textLength;
+    _splitY = 0;
+    _shiftX = 0;
+    final exclusion = _exclusion;
+    var height = 0.0;
+    if (exclusion == null || !width.isFinite || exclusion.height <= 0) {
+      _layoutPainter(width);
+      height = _painter.height;
+    } else {
+      final room = width - exclusion.left - exclusion.right;
+      if (room < minFlowWidth) {
+        // No room beside the picture: all of it below.
+        _layoutPainter(width);
+        _split = 0;
+        _splitY = exclusion.height;
+      } else {
+        _shiftX = exclusion.left;
+        _layoutPainter(room);
+        // The first line starting below the picture, if any, and the rest
+        // of the text from there on at full width.
+        for (final line in _painter.computeLineMetrics()) {
+          final top = line.baseline - line.ascent;
+          if (top < exclusion.height) continue;
+          final inLine = _painter.getPositionForOffset(
+            Offset(room / 2, top + line.height / 2),
+          );
+          _split = _painter.getLineBoundary(inLine).start;
+          _splitY = top;
+          break;
+        }
+      }
+      if (_hasBelow) {
+        _below
+          ..text = _slice(span, _split)
+          ..textAlign = _painter.textAlign
+          ..textDirection = _painter.textDirection
+          ..textScaler = _painter.textScaler
+          ..layout(minWidth: width, maxWidth: width);
+        height = _splitY + _below.height;
+      } else {
+        height = _painter.height;
+      }
+    }
+    height = math.max(height, _painter.preferredLineHeight);
     final hint = _shownPlaceholder;
     if (hint != null) {
-      final width = constraints.maxWidth;
       hint.layout(minWidth: width.isFinite ? width : 0, maxWidth: width);
       // A long hint wraps, and the block grows to show it.
       height = math.max(height, hint.height);
@@ -375,7 +535,7 @@ class RenderParagraphBlock extends RenderBox
 
   double _measure(double Function() measure) {
     final result = measure();
-    if (hasSize) _layoutPainter(constraints.maxWidth);
+    if (hasSize) _layoutText(constraints);
     return result;
   }
 
@@ -388,6 +548,7 @@ class RenderParagraphBlock extends RenderBox
   void systemFontsDidChange() {
     super.systemFontsDidChange();
     _painter.markNeedsLayout();
+    _below.markNeedsLayout();
     _placeholderPainter?.markNeedsLayout();
   }
 
@@ -399,7 +560,14 @@ class RenderParagraphBlock extends RenderBox
       computeMinIntrinsicHeight(width);
 
   @override
-  void performLayout() => size = _layoutText(constraints);
+  void performLayout() {
+    size = _layoutText(constraints);
+    laidOutWidth = size.width;
+  }
+
+  /// Its width at the last layout, for a picture's group, which (not
+  /// being its parent) may not ask for its size.
+  double laidOutWidth = 0;
 
   @override
   bool hitTestSelf(Offset position) => true;
@@ -415,12 +583,10 @@ class RenderParagraphBlock extends RenderBox
       final paint = Paint()..color = _findMatchColor;
       for (final match in _findMatches) {
         if (match.end > _textLength) continue;
-        for (final box in _painter.getBoxesForSelection(
-          TextSelection(baseOffset: match.start, extentOffset: match.end),
-        )) {
+        for (final box in _boxes(match.start, match.end)) {
           canvas.drawRRect(
             RRect.fromRectAndRadius(
-              box.toRect().shift(offset),
+              box.shift(offset),
               const Radius.circular(2),
             ),
             paint,
@@ -433,13 +599,8 @@ class RenderParagraphBlock extends RenderBox
     if (selection != null) {
       final paint = Paint()..color = _selectionColor;
       if (!selection.isCollapsed) {
-        for (final box in _painter.getBoxesForSelection(
-          TextSelection(
-            baseOffset: selection.start,
-            extentOffset: selection.end,
-          ),
-        )) {
-          canvas.drawRect(box.toRect().shift(offset), paint);
+        for (final box in _boxes(selection.start, selection.end)) {
+          canvas.drawRect(box.shift(offset), paint);
         }
       }
       if (_selectsLineBreak) {
@@ -452,18 +613,26 @@ class RenderParagraphBlock extends RenderBox
       }
     }
 
-    _painter.paint(canvas, offset);
-    _shownPlaceholder?.paint(canvas, offset);
+    if (_hasBelow) {
+      // Only the lines beside the picture; the rest is drawn below.
+      canvas
+        ..save()
+        ..clipRect(Rect.fromLTWH(offset.dx, offset.dy, size.width, _splitY));
+      _painter.paint(canvas, offset + _aboveOrigin);
+      canvas.restore();
+      _below.paint(canvas, offset + _belowOrigin);
+    } else {
+      _painter.paint(canvas, offset + _aboveOrigin);
+    }
+    _shownPlaceholder?.paint(canvas, offset + _aboveOrigin);
 
     final composing = _composing;
     if (composing != null && !composing.isCollapsed) {
       final paint = Paint()
         ..color = span.style?.color ?? _caretColor
         ..strokeWidth = 1;
-      for (final box in _painter.getBoxesForSelection(
-        TextSelection(baseOffset: composing.start, extentOffset: composing.end),
-      )) {
-        final r = box.toRect().shift(offset);
+      for (final box in _boxes(composing.start, composing.end)) {
+        final r = box.shift(offset);
         canvas.drawLine(r.bottomLeft, r.bottomRight, paint);
       }
     }
@@ -480,7 +649,36 @@ class RenderParagraphBlock extends RenderBox
   @override
   void dispose() {
     _painter.dispose();
+    _below.dispose();
     _placeholderPainter?.dispose();
     super.dispose();
   }
+}
+
+/// [span]'s text from offset [from] on, with the same styles.
+TextSpan _slice(TextSpan span, int from) {
+  var position = 0;
+  TextSpan? slice(TextSpan span) {
+    String? text;
+    final own = span.text;
+    if (own != null) {
+      final start = position;
+      position += own.length;
+      if (position > from) text = own.substring(math.max(0, from - start));
+    }
+    final children = <InlineSpan>[
+      for (final child in span.children ?? const <InlineSpan>[])
+        if (child is TextSpan) ?slice(child),
+    ];
+    if (text == null && children.isEmpty) return null;
+    return TextSpan(
+      text: text,
+      children: children.isEmpty ? null : children,
+      style: span.style,
+      locale: span.locale,
+      spellOut: span.spellOut,
+    );
+  }
+
+  return slice(span) ?? TextSpan(style: span.style, text: '');
 }
