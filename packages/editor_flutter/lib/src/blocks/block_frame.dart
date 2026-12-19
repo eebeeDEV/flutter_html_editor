@@ -17,6 +17,8 @@ class BlockFrame extends StatelessWidget {
     this.ordinal,
     this.groupStart = true,
     this.groupEnd = true,
+    this.onToggleChecked,
+    this.checkboxLabel,
   });
 
   final BlockFormat format;
@@ -34,6 +36,13 @@ class BlockFrame extends StatelessWidget {
   final bool groupStart;
   final bool groupEnd;
 
+  /// A screen reader ticks or unticks the checklist item; null while
+  /// read-only.
+  final VoidCallback? onToggleChecked;
+
+  /// What screen readers call a checklist item's box: the item's text.
+  final String? checkboxLabel;
+
   @override
   Widget build(BuildContext context) {
     final type = format.type;
@@ -48,18 +57,28 @@ class BlockFrame extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: type == BlockType.checkList
-                    ? _CheckBox(
+                    ? Semantics(
+                        container: true,
                         checked: format.checked,
-                        textStyle: textStyle,
-                        styles: styles,
+                        enabled: onToggleChecked != null,
+                        label: checkboxLabel,
+                        onTap: onToggleChecked,
+                        child: _CheckBox(
+                          checked: format.checked,
+                          textStyle: textStyle,
+                          styles: styles,
+                        ),
                       )
-                    : Text(
-                        styles.listMarker(type, format.indent, ordinal),
-                        style: textStyle,
-                        textAlign: TextAlign.right,
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.visible,
+                    // The paragraph reads its bullet or number itself.
+                    : ExcludeSemantics(
+                        child: Text(
+                          styles.listMarker(type, format.indent, ordinal),
+                          style: textStyle,
+                          textAlign: TextAlign.right,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.visible,
+                        ),
                       ),
               ),
             ),

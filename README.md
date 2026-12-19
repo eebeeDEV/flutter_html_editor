@@ -263,8 +263,27 @@ to it.
       icons: const PureEditorToolbarIcons(bold: Icon(MyIcons.bold)),
     )
     ```
+28. ✅ Screen readers (VoiceOver, TalkBack, Narrator, NVDA, browsers),
+    with Flutter's own semantics, no packages: each paragraph is an
+    editable text (plain text while read-only) with the caret and
+    selection where it has them, and the actions screen readers use (move
+    by character or word, select, copy, cut, paste); headings carry their
+    level, list items their bullet or number, checklist boxes are
+    checkboxes a screen reader can tick, pictures read their alt text and
+    lines are announced. `PureEditor.semanticsLabel` names the editor.
+    The toolbar's dropdowns read their value, swatches say which is
+    chosen, and the table size grid can be grown and shrunk step by step.
 
 ## Known gaps
+
+- Screen readers: checked with Flutter's semantics tests and in a
+  browser's accessibility tree, not yet with VoiceOver, TalkBack or NVDA
+  themselves. Formatting (bold, colours, links) and table structure
+  aren't announced. In a browser, headings are headings while the caret
+  is elsewhere and become text areas while edited. If any text field
+  took the keyboard before the browser's screen reader layer was turned
+  on, typing doesn't reach the editor on that page (a limit of
+  Flutter's web engine, the same for every text field).
 
 - Desktop-first: only tested in widget tests and on macOS so far.
 - Linux has no native clipboard code yet: it copies and pastes plain
