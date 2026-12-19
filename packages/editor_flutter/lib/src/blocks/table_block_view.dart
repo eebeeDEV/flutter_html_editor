@@ -610,9 +610,20 @@ class _RenderCellGrid extends RenderBox
     while (child != null) {
       final data = child.parentData! as _GridParentData;
       final rect = _cellRect(data);
-      // Stretched to the whole area (laid out again only if it grew).
+      // Stretched to the whole area (laid out again only if it grew). At
+      // least that tall, not exactly: a cell given its exact size is a
+      // relayout boundary, so when what is in it grows on its own (a
+      // picture that loads) the table wouldn't hear of it, and its row
+      // wouldn't grow.
       if (rect.height != child.size.height) {
-        child.layout(BoxConstraints.tight(rect.size), parentUsesSize: true);
+        child.layout(
+          BoxConstraints(
+            minWidth: rect.width,
+            maxWidth: rect.width,
+            minHeight: rect.height,
+          ),
+          parentUsesSize: true,
+        );
       }
       data.offset = rect.topLeft;
       child = data.nextSibling;
