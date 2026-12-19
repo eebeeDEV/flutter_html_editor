@@ -1456,16 +1456,18 @@ class Editor {
       }
     }
     var lastStart = last.start;
+    final ops = <Operation>[];
     for (final MapEntry(key: blockId, value: inBlock) in byBlock.entries) {
-      // From the end, so earlier offsets stay right.
+      // From the end, so earlier offsets stay right, and the text at each
+      // match is still the original (later ones were further on).
       inBlock.sort((a, b) => b.start.compareTo(a.start));
+      final content = tx.document.paragraph(blockId).content;
       var shift = 0;
       for (final m in inBlock) {
-        final content = tx.document.paragraph(blockId).content;
         final marks = content.marksOfChar(m.start);
-        tx.add(DeleteText(blockId, m.start, content.slice(m.start, m.end)));
+        ops.add(DeleteText(blockId, m.start, content.slice(m.start, m.end)));
         if (replacement.isNotEmpty) {
-          tx.add(
+          ops.add(
             InsertText(blockId, m.start, InlineText.plain(replacement, marks)),
           );
         }
@@ -1475,6 +1477,7 @@ class Editor {
       }
       if (blockId == last.blockId) lastStart = last.start + shift;
     }
+    tx.addAll(ops);
     final end = DocPosition(last.blockId, lastStart + replacement.length);
     tx.commit(
       selectReplaced
@@ -1665,6 +1668,7 @@ class Editor {
     InlineText Function(InlineText content, int start, int end) change,
   ) {
     final tx = _TransactionBuilder(this);
+    final ops = <Operation>[];
     for (final slice in _selectedSlices(range)) {
       final block = _document.paragraph(slice.blockId);
       final updated = change(
@@ -1673,9 +1677,10 @@ class Editor {
         slice.end,
       ).slice(slice.start, slice.end);
       if (updated == slice.content) continue;
-      tx.add(DeleteText(block.id, slice.start, slice.content));
-      tx.add(InsertText(block.id, slice.start, updated));
+      ops.add(DeleteText(block.id, slice.start, slice.content));
+      ops.add(InsertText(block.id, slice.start, updated));
     }
+    tx.addAll(ops);
     tx.commit(_selection, EditKind.other);
   }
 
@@ -1874,6 +1879,13 @@ class _TransactionBuilder {
   void add(Operation op) {
     _document = op.apply(_document);
     _ops.add(op);
+  }
+
+  /// Several operations applied together (see [applyOperations]): for
+  /// many paragraphs at once, such as formatting a long selection.
+  void addAll(List<Operation> ops) {
+    _document = applyOperations(_document, ops);
+    _ops.addAll(ops);
   }
 
   /// Splits the paragraph at [at]; returns the start of the new paragraph.

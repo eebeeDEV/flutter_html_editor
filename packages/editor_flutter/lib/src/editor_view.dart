@@ -208,14 +208,10 @@ class _EditorViewState extends State<EditorView>
     }
   }
 
-  /// Scrolls the selection into view, also when its block is far off and
-  /// not laid out yet: then the list scrolls towards it, a frame at a time.
-  void _revealSelection([int attempt = 0]) {
-    if (!mounted || !_scrollController.hasClients) return;
-    final document = _editor.document;
-    final (start, end) = document.ordered(_editor.selection);
-    final box = _renderFor(end.blockId);
-    if (box != null) {
+  /// Scrolls the selection into view, also when its block is far off.
+  void _revealSelection() {
+    final (start, end) = _editor.document.ordered(_editor.selection);
+    _scrollToBlock(end.blockId, (box) {
       final caret = box.caretRect(end.offset);
       final from = start.blockId == end.blockId
           ? box.caretRect(start.offset)
@@ -225,32 +221,70 @@ class _EditorViewState extends State<EditorView>
       box.showOnScreen(
         rect: Rect.fromLTRB(rect.left, rect.top - 96, rect.right, rect.bottom),
       );
-      return;
-    }
-    if (attempt >= 60) return;
-    final position = _scrollController.position;
-    final index = document.indexOf(end.blockId);
-    final double target;
-    if (attempt == 0) {
-      // A guess from the block's place in the document.
-      target =
-          position.maxScrollExtent * index / math.max(1, document.length - 1);
+    });
+  }
+
+  /// Calls [show] with the box of block [blockId] (or of the table it is
+  /// in) once it is laid out. The list only lays out what is near the
+  /// screen, so for a block far off it first scrolls towards it, a frame
+  /// at a time: a guess from its place in the document, then better ones
+  /// from the height of the blocks laid out on the way.
+  void _scrollToBlock(
+    String blockId,
+    void Function(EditorBlockBox box) show, [
+    int attempt = 0,
+  ]) {
+    if (!mounted || !_scrollController.hasClients) return;
+    final document = _editor.document;
+    if (!document.contains(blockId)) return;
+    final box = _renderFor(blockId);
+    if (box != null) return show(box);
+    if (attempt >= 40) return;
+    final index = document.indexOf(blockId);
+    // Its table, when it is in a cell and the cell isn't laid out.
+    final top = document.blocks[index];
+    final topBox = top.id == blockId ? null : _renderFor(top.id);
+    if (topBox != null) {
+      topBox.showOnScreen();
     } else {
-      // Then a screen at a time, towards it.
-      final built = [
-        for (final (i, block) in document.blocks.indexed)
-          if (_blockKeys[block.id]?.currentContext != null) i,
-      ];
-      final below = built.isEmpty || index > built.last;
-      target =
-          position.pixels + (below ? 1 : -1) * position.viewportDimension * 0.8;
+      final position = _scrollController.position;
+      position.jumpTo(
+        _scrollTargetFor(
+          index,
+        ).clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
     }
-    position.jumpTo(
-      target.clamp(position.minScrollExtent, position.maxScrollExtent),
-    );
     SchedulerBinding.instance.addPostFrameCallback(
-      (_) => _revealSelection(attempt + 1),
+      (_) => _scrollToBlock(blockId, show, attempt + 1),
     );
+  }
+
+  /// Where to scroll to bring top-level block [index] near the screen,
+  /// from the blocks laid out now: their average height times how many
+  /// blocks away it is.
+  double _scrollTargetFor(int index) {
+    final position = _scrollController.position;
+    final blocks = _editor.document.blocks;
+    int? first;
+    int? last;
+    var height = 0.0;
+    for (final (i, block) in blocks.indexed) {
+      final box = _renderFor(block.id);
+      if (box == null) continue;
+      first ??= i;
+      last = i;
+      height += box.size.height;
+    }
+    if (first == null || last == null) {
+      return position.maxScrollExtent * index / math.max(1, blocks.length - 1);
+    }
+    final average = height / (last - first + 1);
+    if (index > last) {
+      return position.pixels +
+          position.viewportDimension +
+          (index - last - 1) * average;
+    }
+    return position.pixels - (first - index) * average;
   }
 
   void _onEditorChanged() {
@@ -782,10 +816,54 @@ class _EditorViewState extends State<EditorView>
       _moveVertically(up: true, extend: shift);
     } else if (key == LogicalKeyboardKey.arrowDown) {
       _moveVertically(up: false, extend: shift);
+    } else if (key == LogicalKeyboardKey.pageUp) {
+      _movePage(down: false, extend: shift);
+    } else if (key == LogicalKeyboardKey.pageDown) {
+      _movePage(down: true, extend: shift);
     } else {
       return false;
     }
     return true;
+  }
+
+  /// Page Up/Down: scrolls a screen (less a little, to keep some context)
+  /// and puts the caret where it was on the screen, so it moves by a page
+  /// of text; at the document's start or end, to there. Shift selects.
+  void _movePage({required bool down, required bool extend}) {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    final extent = _editor.selection.extent;
+    final viewport = context.findRenderObject();
+    if (viewport is! RenderBox || !viewport.hasSize) return;
+    final box = _renderFor(extent.blockId);
+    final caret = box?.localToGlobal(box.caretRect(extent.offset).center);
+    final screen = viewport.localToGlobal(Offset.zero) & viewport.size;
+    // The caret's place on the screen, or the middle when it is off it.
+    final at = caret != null && screen.contains(caret) ? caret : screen.center;
+    final goalX = _goalX ??= at.dx;
+    final from = position.pixels;
+    final to = (from + (down ? 1 : -1) * position.viewportDimension * 0.9)
+        .clamp(position.minScrollExtent, position.maxScrollExtent);
+    position.jumpTo(to);
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final document = _editor.document;
+      // Nothing left to scroll: to the very start or end.
+      final target = (to - from).abs() < position.viewportDimension * 0.5
+          ? (down ? document.end : document.start)
+          : _positionAtGlobal(Offset(goalX, at.dy));
+      if (target == null) return;
+      _inVerticalMove = true;
+      try {
+        _editor.setSelection(
+          extend
+              ? DocSelection(base: _editor.selection.base, extent: target)
+              : DocSelection.collapsed(target),
+        );
+      } finally {
+        _inVerticalMove = false;
+      }
+    });
   }
 
   /// Moving and deleting by word, line and document, the way each platform
@@ -964,6 +1042,14 @@ class _EditorViewState extends State<EditorView>
   void _moveVertically({required bool up, required bool extend}) {
     final extent = _editor.selection.extent;
     final box = _renderFor(extent.blockId);
+    if (box == null && _editor.document.contains(extent.blockId)) {
+      // The caret is scrolled far off: back to it first, then move.
+      _scrollToBlock(
+        extent.blockId,
+        (_) => _moveVertically(up: up, extend: extend),
+      );
+      return;
+    }
     void fallback() => up
         ? _editor.moveToPreviousBlock(extend: extend)
         : _editor.moveToNextBlock(extend: extend);
@@ -2229,10 +2315,11 @@ class _EditorViewState extends State<EditorView>
   void _showCaretOnScreen() {
     if (!mounted) return;
     final extent = _editor.selection.extent;
-    final box = _renderFor(extent.blockId);
-    box?.showOnScreen(rect: box.caretRect(extent.offset).inflate(8));
-    // Already after layout: the hidden text box follows the caret now.
-    if (_focusNode.hasFocus) _updateImeGeometry();
+    _scrollToBlock(extent.blockId, (box) {
+      box.showOnScreen(rect: box.caretRect(extent.offset).inflate(8));
+      // Already after layout: the hidden text box follows the caret now.
+      if (_focusNode.hasFocus) _updateImeGeometry();
+    });
   }
 
   Document? _ordinalsDocument;

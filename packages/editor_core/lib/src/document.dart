@@ -34,6 +34,19 @@ final class Document {
     _allIds = ids;
   }
 
+  /// [blocks] with the same ids in the same places as [shape]'s, only
+  /// their contents changed (paragraph text or format, an image): the id
+  /// lookups are shared instead of built again, which keeps edits fast in
+  /// long documents.
+  Document._sameShape(Iterable<Block> blocks, Document shape)
+    : blocks = List.unmodifiable(blocks) {
+    _allIds = shape._allIds;
+    _indexCache = shape._index;
+    _cellsCache = shape._cells;
+    _nestedCache = shape._nested;
+    _leafIndexCache = shape._leafIndexCache;
+  }
+
   /// A document with one empty paragraph.
   factory Document.empty({String blockId = 'b0'}) =>
       Document([ParagraphBlock(id: blockId)]);
@@ -52,12 +65,13 @@ final class Document {
   /// Every id in use: blocks, cells, and blocks in cells (hidden ones too).
   late final Set<String> _allIds;
 
-  late final Map<String, int> _index = {
-    for (var i = 0; i < blocks.length; i++) blocks[i].id: i,
-  };
+  Map<String, int>? _indexCache;
+  Map<String, int> get _index =>
+      _indexCache ??= {for (var i = 0; i < blocks.length; i++) blocks[i].id: i};
 
   /// Table cells by cell id.
-  late final Map<String, CellLocation> _cells = {
+  Map<String, CellLocation>? _cellsCache;
+  Map<String, CellLocation> get _cells => _cellsCache ??= {
     for (var i = 0; i < blocks.length; i++)
       if (blocks[i] case final TableBlock table)
         for (var r = 0; r < table.rowCount; r++)
@@ -67,7 +81,8 @@ final class Document {
 
   /// Blocks inside table cells by id: their cell and index in it. Cells
   /// hidden under merged cells are left out: they hold no positions.
-  late final Map<String, (CellLocation, int)> _nested = {
+  Map<String, (CellLocation, int)>? _nestedCache;
+  Map<String, (CellLocation, int)> get _nested => _nestedCache ??= {
     for (final location in _cells.values)
       if (!(blocks[location.tableIndex] as TableBlock).isCovered(
         location.row,
@@ -91,7 +106,8 @@ final class Document {
         block,
   ];
 
-  late final Map<String, int> _leafIndex = {
+  Map<String, int>? _leafIndexCache;
+  Map<String, int> get _leafIndex => _leafIndexCache ??= {
     for (var i = 0; i < leaves.length; i++) leaves[i].id: i,
   };
 
@@ -203,18 +219,47 @@ final class Document {
 
   /// A copy with the block (anywhere, also in a table cell) that has
   /// [block]'s id replaced.
-  Document replaceBlock(Block block) {
-    final cell = cellOf(block.id);
-    if (cell == null) {
-      final i = indexOf(block.id);
-      return Document([...blocks.take(i), block, ...blocks.skip(i + 1)]);
+  Document replaceBlock(Block block) => replaceBlocks([block]);
+
+  /// Replaces several blocks at once, each by the one with its id (as
+  /// [replaceBlock], but building one document). When none of them is or
+  /// was a table, the ids stay where they were and the new document
+  /// shares this one's id lookups.
+  Document replaceBlocks(Iterable<Block> replacements) {
+    final top = [...blocks];
+    // Per table: its changed cells' blocks.
+    final cells = <int, Map<String, List<Block>>>{};
+    var sameShape = true;
+    for (final block in replacements) {
+      final location = _nested[block.id];
+      if (location == null) {
+        final i = indexOf(block.id);
+        if (top[i] is TableBlock || block is TableBlock) sameShape = false;
+        top[i] = block;
+        continue;
+      }
+      if (block is TableBlock) {
+        throw ArgumentError('Tables cannot be nested ("${block.id}").');
+      }
+      final (cell, k) = location;
+      final cellBlocks = cells
+          .putIfAbsent(cell.tableIndex, () => {})
+          .putIfAbsent(_cellAt(cell).id, () => [..._cellAt(cell).blocks]);
+      cellBlocks[k] = block;
     }
-    final k = indexInParent(block.id);
-    return _withCell(
-      cell.copyWith(
-        blocks: [...cell.blocks.take(k), block, ...cell.blocks.skip(k + 1)],
-      ),
-    );
+    for (final MapEntry(key: i, value: changed) in cells.entries) {
+      var table = top[i] as TableBlock;
+      for (final MapEntry(key: cellId, value: cellBlocks) in changed.entries) {
+        final location = _cells[cellId]!;
+        table = table.withCell(
+          table
+              .cellAt(location.row, location.column)
+              .copyWith(blocks: cellBlocks),
+        );
+      }
+      top[i] = table;
+    }
+    return sameShape ? Document._sameShape(top, this) : Document(top);
   }
 
   /// Inserts [block] at [index] among the top-level blocks, or among the

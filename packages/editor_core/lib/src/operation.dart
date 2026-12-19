@@ -23,10 +23,51 @@ sealed class Operation {
   Operation get inverse;
 }
 
+/// An operation that changes one paragraph's text or format and nothing
+/// else, so several can be applied together (see [applyOperations]).
+sealed class ParagraphOperation extends Operation {
+  const ParagraphOperation();
+
+  String get blockId;
+
+  /// [block] (paragraph [blockId]) with this operation applied.
+  ParagraphBlock applyTo(ParagraphBlock block);
+
+  @override
+  Document apply(Document document) =>
+      document.replaceBlock(applyTo(document.paragraph(blockId)));
+}
+
+/// Applies [operations] in order. Runs of [ParagraphOperation]s are
+/// applied to their paragraphs first and put in the document together,
+/// so formatting thousands of paragraphs builds one document, not
+/// thousands.
+Document applyOperations(Document document, Iterable<Operation> operations) {
+  final pending = <String, ParagraphBlock>{};
+  void flush() {
+    if (pending.isEmpty) return;
+    document = document.replaceBlocks(pending.values);
+    pending.clear();
+  }
+
+  for (final op in operations) {
+    if (op is ParagraphOperation) {
+      final block = pending[op.blockId] ?? document.paragraph(op.blockId);
+      pending[op.blockId] = op.applyTo(block);
+    } else {
+      flush();
+      document = op.apply(document);
+    }
+  }
+  flush();
+  return document;
+}
+
 /// Inserts formatted [content] into paragraph [blockId] at [offset].
-final class InsertText extends Operation {
+final class InsertText extends ParagraphOperation {
   const InsertText(this.blockId, this.offset, this.content);
 
+  @override
   final String blockId;
   final int offset;
   final InlineText content;
@@ -35,13 +76,10 @@ final class InsertText extends Operation {
   String get text => content.text;
 
   @override
-  Document apply(Document document) {
-    final block = document.paragraph(blockId);
+  ParagraphBlock applyTo(ParagraphBlock block) {
     _checkOffset(offset, block);
-    return document.replaceBlock(
-      block.copyWith(
-        content: block.content.replaceRange(offset, offset, content),
-      ),
+    return block.copyWith(
+      content: block.content.replaceRange(offset, offset, content),
     );
   }
 
@@ -57,9 +95,10 @@ final class InsertText extends Operation {
 /// Stores the deleted text with its formatting (not just its length) so the
 /// inverse can restore it, and so [apply] can verify it is deleting what it
 /// expects.
-final class DeleteText extends Operation {
+final class DeleteText extends ParagraphOperation {
   const DeleteText(this.blockId, this.offset, this.content);
 
+  @override
   final String blockId;
   final int offset;
   final InlineText content;
@@ -67,8 +106,7 @@ final class DeleteText extends Operation {
   String get text => content.text;
 
   @override
-  Document apply(Document document) {
-    final block = document.paragraph(blockId);
+  ParagraphBlock applyTo(ParagraphBlock block) {
     _checkOffset(offset, block);
     final end = offset + content.length;
     if (end > block.length || block.content.slice(offset, end) != content) {
@@ -77,10 +115,8 @@ final class DeleteText extends Operation {
         '${block.content}.',
       );
     }
-    return document.replaceBlock(
-      block.copyWith(
-        content: block.content.replaceRange(offset, end, InlineText.empty),
-      ),
+    return block.copyWith(
+      content: block.content.replaceRange(offset, end, InlineText.empty),
     );
   }
 
@@ -186,22 +222,22 @@ final class MergeBlocks extends Operation {
 
 /// Changes paragraph [blockId]'s format from [before] to [after]: heading,
 /// list item, quote, list nesting level, ...
-final class SetBlockFormat extends Operation {
+final class SetBlockFormat extends ParagraphOperation {
   const SetBlockFormat(this.blockId, this.before, this.after);
 
+  @override
   final String blockId;
   final BlockFormat before;
   final BlockFormat after;
 
   @override
-  Document apply(Document document) {
-    final block = document.paragraph(blockId);
+  ParagraphBlock applyTo(ParagraphBlock block) {
     if (block.format != before) {
       throw StateError(
         'SetBlockFormat: $blockId is ${block.format}, expected $before.',
       );
     }
-    return document.replaceBlock(block.copyWith(format: after));
+    return block.copyWith(format: after);
   }
 
   @override
@@ -216,7 +252,9 @@ final class SetBlockFormat extends Operation {
 final class ReplaceBlock extends Operation {
   ReplaceBlock(this.before, this.after) {
     if (before.id != after.id) {
-      throw ArgumentError('ReplaceBlock: ids differ (${before.id}, ${after.id}).');
+      throw ArgumentError(
+        'ReplaceBlock: ids differ (${before.id}, ${after.id}).',
+      );
     }
   }
 
