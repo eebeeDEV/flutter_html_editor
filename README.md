@@ -151,6 +151,12 @@ to it.
     tables are written with `border-collapse: separate`, each cell drawing
     its own lines and the corner cells rounded; Outlook on Windows and Word
     show them with square corners.
+16. ✅ Whole rows and columns: a click just left of a table's row (or
+    in the first few pixels of it) selects the row, just above a column
+    the column; drag along the edge or Shift-click for more, a finger tap
+    works too. The pointer becomes an arrow there (the system's resize
+    arrows: Flutter can't show custom pointers). Also
+    `Editor.selectTableRows` and `selectTableColumns`.
 
 ## Known gaps
 

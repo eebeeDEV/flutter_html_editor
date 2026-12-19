@@ -1328,6 +1328,11 @@ class _EditorViewState extends State<EditorView>
         return;
       }
     }
+    final line = _tableLineAt(event.position);
+    if (line != null) {
+      _pressLine(line, extend: HardwareKeyboard.instance.isShiftPressed);
+      return;
+    }
     _press(event.position, event.timeStamp);
   }
 
@@ -1381,11 +1386,13 @@ class _EditorViewState extends State<EditorView>
   void _onHover(PointerHoverEvent event) {
     _hoverPosition = event.position;
     _updateLinkCursor();
+    _setLineHover(_tableLineAt(event.position));
   }
 
   void _onExit(PointerExitEvent event) {
     _hoverPosition = null;
     _updateLinkCursor();
+    _setLineHover(null);
   }
 
   /// Pressing or releasing ⌘/Ctrl without moving the mouse updates the
@@ -1397,6 +1404,11 @@ class _EditorViewState extends State<EditorView>
 
   void _onPointerMove(PointerMoveEvent event) {
     if (event.kind == PointerDeviceKind.touch || _resizingTable) return;
+    final lineDrag = _lineDrag;
+    if (lineDrag != null && event.buttons & kPrimaryButton != 0) {
+      _dragLineTo(lineDrag, event.position);
+      return;
+    }
     if (event.buttons & kPrimaryButton == 0 || _dragAnchor == null) return;
     _dragTo(event.position);
     _autoScroll(event.position, _dragTo);
@@ -1404,6 +1416,7 @@ class _EditorViewState extends State<EditorView>
 
   void _onPointerUp(PointerEvent event) {
     if (event.kind != PointerDeviceKind.touch) _stopAutoScroll();
+    if (_lineDrag != null) setState(() => _lineDrag = null);
   }
 
   void _onTouchTap(TapUpDetails details) {
@@ -1416,6 +1429,14 @@ class _EditorViewState extends State<EditorView>
         widget.onLinkTap!(href);
         return;
       }
+    }
+    final line = _tableLineAt(details.globalPosition);
+    if (line != null) {
+      _hideMenu();
+      _pressLine(line, extend: false);
+      _lineDrag = null;
+      _showSelectionMenu();
+      return;
     }
     final before = _editor.selection;
     final hadMenu = _menu.isShown || _menuJustClosed;
@@ -1436,6 +1457,143 @@ class _EditorViewState extends State<EditorView>
     if (selection.isCollapsed && !_readOnly) {
       setState(() => _showCaretHandle = true);
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Whole rows and columns: a click just left of a table's row selects
+  // the row, just above a column the column; drag or Shift-click for more.
+
+  /// How far outside the table (and inside it) the strips reach.
+  static const double _lineOutside = 14;
+  static const double _lineInside = 4;
+
+  /// The row or column strip under the pointer, for its cursor.
+  _TableLine? _lineHover;
+
+  /// The rows or columns being chosen by dragging, from [_TableLine.index].
+  _TableLine? _lineDrag;
+
+  /// Where the last row or column selection started, for Shift-click.
+  _TableLine? _lineAnchor;
+
+  void _setLineHover(_TableLine? line) {
+    final was = _lineHover;
+    if (was?.tableId == line?.tableId && was?.row == line?.row) {
+      _lineHover = line;
+      return;
+    }
+    if (mounted) setState(() => _lineHover = line);
+  }
+
+  /// The row strip (left of a table) or column strip (above it) under
+  /// [global], if any.
+  _TableLine? _tableLineAt(Offset global) {
+    for (final block in _editor.document.blocks) {
+      if (block is! TableBlock) continue;
+      final edges = _tableEdges(block);
+      if (edges == null) continue;
+      final (:bounds, :rowTops, :columnLefts) = edges;
+      final inRows = global.dy >= bounds.top && global.dy < bounds.bottom;
+      final inColumns = global.dx >= bounds.left && global.dx < bounds.right;
+      if (inRows &&
+          global.dx >= bounds.left - _lineOutside &&
+          global.dx < bounds.left + _lineInside) {
+        return (
+          tableId: block.id,
+          row: true,
+          index: _indexAt(rowTops, global.dy),
+        );
+      }
+      if (inColumns &&
+          global.dy >= bounds.top - _lineOutside &&
+          global.dy < bounds.top + _lineInside) {
+        return (
+          tableId: block.id,
+          row: false,
+          index: _indexAt(columnLefts, global.dx),
+        );
+      }
+    }
+    return null;
+  }
+
+  /// Table [table]'s outline on screen and where each row and column
+  /// starts (null for one only covered by merged cells), from its cells.
+  ({Rect bounds, List<double?> rowTops, List<double?> columnLefts})?
+  _tableEdges(TableBlock table) {
+    final rowTops = List<double?>.filled(table.rowCount, null);
+    final columnLefts = List<double?>.filled(table.columnCount, null);
+    Rect? bounds;
+    for (var r = 0; r < table.rowCount; r++) {
+      for (final (c, cell) in table.cellsInRow(r)) {
+        if (table.ownerOf(r, c) != (r, c)) continue;
+        final box = _cellBox(cell.id);
+        if (box == null) return null;
+        final rect = box.localToGlobal(Offset.zero) & box.size;
+        rowTops[r] = rect.top;
+        columnLefts[c] = rect.left;
+        bounds = bounds == null ? rect : bounds.expandToInclude(rect);
+      }
+    }
+    return bounds == null
+        ? null
+        : (bounds: bounds, rowTops: rowTops, columnLefts: columnLefts);
+  }
+
+  /// The last row (or column) starting at or before [at].
+  static int _indexAt(List<double?> starts, double at) {
+    var index = 0;
+    for (var i = 0; i < starts.length; i++) {
+      final start = starts[i];
+      if (start != null && start <= at) index = i;
+    }
+    return index;
+  }
+
+  void _pressLine(_TableLine line, {required bool extend}) {
+    _requestKeyboard();
+    _dragAnchor = null;
+    _clickCount = 0;
+    final anchor = _lineAnchor;
+    final from =
+        extend &&
+            anchor != null &&
+            anchor.tableId == line.tableId &&
+            anchor.row == line.row
+        ? anchor
+        : line;
+    _lineAnchor = from;
+    setState(() => _lineDrag = from);
+    _selectLines(from, line.index);
+  }
+
+  void _selectLines(_TableLine from, int to) {
+    final table = _editor.document.blockById(from.tableId);
+    if (table is! TableBlock) return;
+    // The start may be from before rows or columns were deleted.
+    final last = (from.row ? table.rowCount : table.columnCount) - 1;
+    final a = math.min(from.index, last);
+    final b = math.min(to, last);
+    if (from.row) {
+      _editor.selectTableRows(from.tableId, a, b);
+    } else {
+      _editor.selectTableColumns(from.tableId, a, b);
+    }
+  }
+
+  /// While dragging from a strip: the rows (or columns) up to the one
+  /// under the pointer, wherever it is beside or over the table.
+  void _dragLineTo(_TableLine from, Offset global) {
+    final table = _editor.document.blockById(from.tableId);
+    if (table is! TableBlock) return;
+    final edges = _tableEdges(table);
+    if (edges == null) return;
+    _selectLines(
+      from,
+      from.row
+          ? _indexAt(edges.rowTops, global.dy)
+          : _indexAt(edges.columnLefts, global.dx),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -2139,6 +2297,10 @@ class _EditorViewState extends State<EditorView>
       child: MouseRegion(
         cursor: _resizingTable
             ? SystemMouseCursors.resizeColumn
+            : (_lineDrag?.row ?? _lineHover?.row) == true
+            ? SystemMouseCursors.resizeRight
+            : (_lineDrag?.row ?? _lineHover?.row) == false
+            ? SystemMouseCursors.resizeDown
             : _overLink
             ? SystemMouseCursors.click
             : SystemMouseCursors.text,
@@ -2533,3 +2695,6 @@ class _CaretKnobPainter extends CustomPainter {
   bool shouldRepaint(_CaretKnobPainter old) =>
       old.color != color || old.gap != gap || old.radius != radius;
 }
+
+/// A table's row ([row] true) or column, by [index].
+typedef _TableLine = ({String tableId, bool row, int index});

@@ -375,6 +375,49 @@ class Editor {
     );
   }
 
+  /// Selects rows [firstRow] to [lastRow] (just [firstRow] if left out)
+  /// of table [tableId], from their first cell to their last, with any
+  /// merged cell that reaches into them.
+  void selectTableRows(String tableId, int firstRow, [int? lastRow]) {
+    final table = _document.table(tableId);
+    final (r0, r1) = _span(firstRow, lastRow ?? firstRow, table.rowCount);
+    _selectCells(table, r0, r1, 0, table.columnCount - 1);
+  }
+
+  /// Selects columns [firstColumn] to [lastColumn] (just [firstColumn] if
+  /// left out) of table [tableId], from their top cell to their bottom
+  /// one, with any merged cell that reaches into them.
+  void selectTableColumns(String tableId, int firstColumn, [int? lastColumn]) {
+    final table = _document.table(tableId);
+    final (c0, c1) = _span(
+      firstColumn,
+      lastColumn ?? firstColumn,
+      table.columnCount,
+    );
+    _selectCells(table, 0, table.rowCount - 1, c0, c1);
+  }
+
+  static (int, int) _span(int a, int b, int count) {
+    if (a < 0 || a >= count || b < 0 || b >= count) {
+      throw RangeError('$a to $b is outside 0 to ${count - 1}.');
+    }
+    return a <= b ? (a, b) : (b, a);
+  }
+
+  /// Selects the rectangle (grown around merged cells): from the start of
+  /// its top-left cell to the end of its bottom-right one.
+  void _selectCells(TableBlock table, int r0, int r1, int c0, int c1) {
+    final range = CellRange.around(table, r0, r1, c0, c1);
+    final first = table.cellShownAt(range.firstRow, range.firstColumn);
+    final last = table.cellShownAt(range.lastRow, range.lastColumn);
+    setSelection(
+      DocSelection(
+        base: DocPosition(first.blocks.first.id, 0),
+        extent: _endOf(last.blocks.last),
+      ),
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Images
 
