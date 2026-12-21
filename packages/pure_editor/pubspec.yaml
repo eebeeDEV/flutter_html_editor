@@ -1,6 +1,6 @@
 name: pure_editor
 description: A rich-text editor widget for Flutter that reads and writes HTML and Markdown, written in pure Dart with no web view.
-version: 0.1.0
+version: 0.1.1
 repository: https://github.com/eebeeDEV/flutter_html_editor/tree/main/packages/pure_editor
 issue_tracker: https://github.com/eebeeDEV/flutter_html_editor/issues
 topics:
@@ -14,6 +14,16 @@ screenshots:
     path: screenshots/editor.png
   - description: The same document in a dark theme.
     path: screenshots/editor_dark.png
+
+# Without this, pub.dev lists only the platforms with native code (see
+# flutter: plugin: below) and leaves out the web and Linux.
+platforms:
+  android:
+  ios:
+  linux:
+  macos:
+  web:
+  windows:
 
 environment:
   sdk: ^3.12.0

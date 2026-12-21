@@ -1,3 +1,7 @@
+## 0.1.1
+
+* pub.dev now lists the web and Linux as supported platforms.
+
 ## 0.1.0
 
 First release.
